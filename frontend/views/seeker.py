@@ -63,8 +63,8 @@ def resume_analyser():
     render_hero(
         "RESUME INTELLIGENCE",
         "Make your skills stand out.",
-        "Compare your resume with a target job description. Placify "
-        "shows keyword matches and potential skill gaps.",
+        "Upload or paste your resume and compare it with a job "
+        "description. Placify shows keyword matches and skill gaps.",
         ["Resume review", "Skill matching", "Improvement insights"],
     )
 
@@ -73,6 +73,30 @@ def resume_analyser():
     with left:
         with st.container(border=True):
             st.markdown("### 📄 Your resume")
+
+            uploaded = st.file_uploader(
+                "Upload a resume (PDF, DOCX or TXT)",
+                type=["pdf", "docx", "txt"],
+                key="resume_file",
+            )
+            if uploaded is not None:
+                if st.session_state.get("_parsed_file") != uploaded.file_id:
+                    try:
+                        with st.spinner("Reading file..."):
+                            result = api_client.parse_resume(
+                                uploaded.name, uploaded.getvalue()
+                            )
+                        st.session_state["resume_input"] = result["text"]
+                        st.session_state["_parsed_file"] = uploaded.file_id
+                        st.success(
+                            f"Loaded {result['characters']:,} characters."
+                        )
+                    except ApiError as error:
+                        st.error(error.message)
+            st.caption(
+                "The text appears below. You can edit it before analysing."
+            )
+
             resume_text = st.text_area(
                 "Resume text", height=250, key="resume_input",
                 placeholder="Paste your resume text here...",
@@ -195,7 +219,10 @@ def _job_card(job: dict, applied_ids: set):
                 st.write(short_text(job["description"], 3000))
 
         if job["source"] == "naukri_csv":
-            st.caption("Imported sample listing. Applications are not sent to the employer.")
+            st.caption(
+                "Imported sample listing. Applications are not sent to "
+                "the employer."
+            )
 
         if job["id"] in applied_ids:
             st.button(

@@ -221,6 +221,13 @@ def analyse(resume_text: str, job_text: str, required_skills: str = ""):
     )
 
 
+def parse_resume(filename: str, data: bytes):
+    return _request(
+        "POST", "/analysis/parse-resume",
+        files={"file": (filename, data)},
+    )
+
+
 def history():
     return _request("GET", "/analysis/history")
 
