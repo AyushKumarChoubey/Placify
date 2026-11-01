@@ -2,9 +2,11 @@ import os
 
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000").rstrip("/")
 TIMEOUT = 20
+COOKIE = "placify_token"
 
 
 class ApiError(Exception):
@@ -14,7 +16,59 @@ class ApiError(Exception):
         self.status = status
 
 
-# ---------- session helpers ----------
+# ---------- session and cookie helpers ----------
+
+def _js(code: str) -> None:
+    """Run a tiny script that sets a cookie on the main page."""
+    components.html(
+        f"<script>window.parent.document.cookie='{code}';</script>", height=0
+    )
+
+
+def restore_session() -> None:
+    """Once per browser session: log in again from the saved cookie."""
+    if st.session_state.get("_restored"):
+        return
+    st.session_state["_restored"] = True
+    if st.session_state.get("token"):
+        return
+
+    token = st.context.cookies.get(COOKIE)
+    if not token:
+        return
+
+    try:
+        r = requests.get(
+            f"{API_URL}/auth/me",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=TIMEOUT,
+        )
+    except requests.RequestException:
+        return
+
+    if r.ok:
+        user = r.json()
+        st.session_state["token"] = token
+        st.session_state["role"] = user["role"]
+        st.session_state["email"] = user["email"]
+
+
+def sync_cookie() -> None:
+    """Keep the browser cookie matching the login state. Call on every run."""
+    token = st.session_state.get("token")
+
+    if token:
+        if st.session_state.get("_cookie_token") != token:
+            st.session_state["_cookie_token"] = token
+            _js(f"{COOKIE}={token}; path=/; max-age=3600; SameSite=Lax")
+    else:
+        # Not logged in: make sure no stale cookie is left behind
+        st.session_state.pop("_cookie_token", None)
+        _js(
+            f"{COOKIE}=; path=/; max-age=0; "
+            "expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax"
+        )
+
 
 def is_logged_in() -> bool:
     return bool(st.session_state.get("token"))
@@ -22,6 +76,7 @@ def is_logged_in() -> bool:
 
 def logout() -> None:
     st.session_state.clear()
+    st.session_state["_restored"] = True  # do not auto-login again
 
 
 def _headers() -> dict:
@@ -170,7 +225,7 @@ def history():
     return _request("GET", "/analysis/history")
 
 
-# ---------- candidates & recruiter ----------
+# ---------- candidates and recruiter ----------
 
 def candidate_categories():
     return _request("GET", "/candidates/categories")

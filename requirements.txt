@@ -11,4 +11,4 @@ pandas==2.*
 scikit-learn==1.5.*
 requests==2.*
 email-validator==2.*
-streamlit==1.*
+streamlit==1.*extra-streamlit-components==0.1.*

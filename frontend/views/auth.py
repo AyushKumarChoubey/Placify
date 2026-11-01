@@ -1,3 +1,5 @@
+import time
+
 import streamlit as st
 
 import api_client
@@ -38,6 +40,7 @@ def render():
                     except ApiError as error:
                         st.error(error.message)
                     else:
+                        time.sleep(0.6)  # let the cookie be written
                         st.rerun()
 
         with register_tab:
@@ -73,4 +76,5 @@ def render():
                     except ApiError as error:
                         st.error(error.message)
                     else:
+                        time.sleep(0.6)  # let the cookie be written
                         st.rerun()
