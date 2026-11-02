@@ -59,7 +59,7 @@ def go_to(page: str):
 
 def nav_button(label: str, page: str, key: str):
     st.button(
-        label, key=key, use_container_width=True,
+        label, key=key, width="stretch",
         on_click=go_to, args=(page,),
     )
 
@@ -99,7 +99,7 @@ def pager(key: str, total: int, limit: int):
     left, middle, right = st.columns([1, 2, 1])
     left.button(
         "← Previous", key=f"{key}_prev", disabled=current <= 1,
-        on_click=_step, args=(key, -1), use_container_width=True,
+        on_click=_step, args=(key, -1), width="stretch",
     )
     middle.markdown(
         f"<div style='text-align:center;padding-top:9px'>"
@@ -108,5 +108,5 @@ def pager(key: str, total: int, limit: int):
     )
     right.button(
         "Next →", key=f"{key}_next", disabled=current >= pages,
-        on_click=_step, args=(key, 1), use_container_width=True,
+        on_click=_step, args=(key, 1), width="stretch",
     )

@@ -69,7 +69,7 @@ with st.sidebar:
     page = st.radio("WORKSPACE", list(pages), key=nav_key)
     st.divider()
 
-    if st.button("Log out", use_container_width=True):
+    if st.button("Log out", width="stretch"):
         api_client.logout()
         time.sleep(0.6)  # let the cookie deletion finish
         st.rerun()

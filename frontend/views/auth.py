@@ -28,7 +28,7 @@ def render():
                 email = st.text_input("Email address")
                 password = st.text_input("Password", type="password")
                 submitted = st.form_submit_button(
-                    "Log in", type="primary", use_container_width=True
+                    "Log in", type="primary", width="stretch"
                 )
 
             if submitted:
@@ -56,7 +56,7 @@ def render():
                 )
                 created = st.form_submit_button(
                     "Create account", type="primary",
-                    use_container_width=True,
+                    width="stretch",
                 )
 
             if created:

@@ -116,7 +116,7 @@ def resume_analyser():
         key="required_input",
     )
 
-    if st.button("✦ Analyse Resume", type="primary", use_container_width=True):
+    if st.button("✦ Analyse Resume", type="primary", width="stretch"):
         if not resume_text.strip() or not job_text.strip():
             st.warning("Please provide both your resume and a job description.")
         else:
@@ -178,7 +178,7 @@ def resume_analyser():
                     }
                     for r in rows
                 ],
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
 
@@ -377,7 +377,7 @@ def my_profile():
             placeholder="e.g. Kolkata, Hyderabad, Remote",
         )
         saved = st.form_submit_button(
-            "Save profile", type="primary", use_container_width=True
+            "Save profile", type="primary", width="stretch"
         )
 
     if saved:

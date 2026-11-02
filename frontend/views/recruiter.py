@@ -95,7 +95,7 @@ def post_job():
 
             submitted = st.form_submit_button(
                 "✦ Publish listing", type="primary",
-                use_container_width=True,
+                width="stretch",
             )
 
         if submitted:
@@ -230,7 +230,7 @@ def _applicants_panel(job_id: int):
             c2.write("")
             if c2.button(
                 "Save", key=f"save_status_{applicant['application_id']}",
-                use_container_width=True,
+                width="stretch",
             ):
                 try:
                     api_client.update_application(
@@ -312,7 +312,7 @@ def recruiter_profile():
         website = st.text_input("Company website", value=profile["website"])
 
         saved = st.form_submit_button(
-            "Save company profile", type="primary", use_container_width=True
+            "Save company profile", type="primary", width="stretch"
         )
 
     if saved:
