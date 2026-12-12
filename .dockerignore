@@ -1,0 +1,9 @@
+venv/
+.git/
+__pycache__/
+*.pyc
+.env
+placify.db
+.DS_Store
+.vscode/
+data/raw/

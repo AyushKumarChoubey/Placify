@@ -34,7 +34,7 @@ def col(df, *names):
 def clean(v, limit=None):
     if v is None or (isinstance(v, float) and pd.isna(v)):
         return ""
-    t = str(v).strip()
+    t = str(v).replace("\x00", "").strip()
     if t.lower() == "nan":
         return ""
     return t[:limit] if limit else t
