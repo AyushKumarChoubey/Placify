@@ -6,9 +6,6 @@ import api_client
 from api_client import ApiError
 from components import render_hero, show_flash
 
-ROLES = {"Job Seeker": "seeker", "Recruiter": "recruiter"}
-
-
 def render():
     _, centre, _ = st.columns([1, 2, 1])
 
@@ -46,7 +43,7 @@ def render():
         with register_tab:
             with st.form("register_form"):
                 new_email = st.text_input("Email address", key="reg_email")
-                role_label = st.selectbox("I am a", list(ROLES))
+                st.caption("New accounts are created as job seekers.")
                 new_password = st.text_input(
                     "Password (8+ characters)", type="password",
                     key="reg_password",
@@ -70,7 +67,6 @@ def render():
                     try:
                         api_client.register(
                             new_email.strip(), new_password,
-                            ROLES[role_label],
                         )
                         api_client.login(new_email.strip(), new_password)
                     except ApiError as error:

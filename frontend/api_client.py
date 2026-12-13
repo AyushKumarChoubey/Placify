@@ -142,10 +142,10 @@ def login(email: str, password: str) -> None:
     st.session_state["email"] = email.lower()
 
 
-def register(email: str, password: str, role: str):
+def register(email: str, password: str):
     return _request(
         "POST", "/auth/register", auth=False,
-        json={"email": email, "password": password, "role": role},
+        json={"email": email, "password": password},
     )
 
 

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from backend.database import get_db
 from backend.dependencies import get_current_user
-from backend.models import RecruiterProfile, SeekerProfile, User
+from backend.models import SeekerProfile, User
 from backend.schemas.auth import Token, UserCreate, UserOut
 from backend.services.security import (
     create_access_token,
@@ -29,15 +29,11 @@ def register(payload: UserCreate, db: Session = Depends(get_db)):
     user = User(
         email=email,
         password_hash=hash_password(payload.password),
-        role=payload.role,
+        role="seeker",
     )
     db.add(user)
     db.flush()  # assigns user.id without committing yet
-
-    if payload.role == "seeker":
-        db.add(SeekerProfile(user_id=user.id))
-    else:
-        db.add(RecruiterProfile(user_id=user.id))
+    db.add(SeekerProfile(user_id=user.id))
 
     db.commit()
     db.refresh(user)
