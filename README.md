@@ -48,9 +48,9 @@ SECRET_KEY must contain at least 32 UTF-8 bytes. Keep .env out of version contro
 
     docker compose up --build
 
-The frontend is available at port 8501 and the API at port 8000.
+The Streamlit frontend is published on port 8501. The API listens on port 8000 inside the private Compose network and is not published directly to the host. The frontend reaches it at http://api:8000.
 
-For a public deployment, terminate HTTPS at a trusted reverse proxy or hosting platform, keep the database private, and configure request-rate limiting for login and registration at the edge. Do not expose the database port publicly. The current Streamlit-to-FastAPI calls are server-to-server, so naive IP-based rate limiting inside FastAPI can treat every application user as the same client.
+For a public deployment, expose the frontend through a trusted HTTPS reverse proxy or hosting platform, keep the database and API private, and configure request-rate limiting for login and registration at the edge. Do not expose the database port publicly. The current Streamlit-to-FastAPI calls are server-to-server, so naive IP-based rate limiting inside FastAPI can treat every application user as the same client.
 
 ## Run locally without Docker
 
