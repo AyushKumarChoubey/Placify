@@ -49,13 +49,26 @@ a { color: var(--sky-dark); font-weight: 600; text-decoration: none; }
 a:hover { text-decoration: underline; }
 hr { border-color: var(--border); }
 
-/* Hide Streamlit chrome we don't need */
-[data-testid="stHeaderActionElements"],
+/* Hide secondary chrome without removing Streamlit's sidebar controls */
 [data-testid="stDeployButton"],
-.stDeployButton, #MainMenu { display: none !important; }
+.stDeployButton, #MainMenu,
+[data-testid="stAppDeployButton"], .stAppDeployButton { display: none !important; }
 [data-testid="stHeader"] { background: transparent; }
-[data-testid="stToolbar"], [data-testid="stAppDeployButton"],
-.stAppDeployButton { display: none !important; }
+[data-testid="stSidebarCollapseButton"],
+[data-testid="stExpandSidebarButton"],
+[data-testid="stSidebarCollapsedControl"],
+[data-testid="collapsedControl"],
+button[aria-label="Expand sidebar"],
+button[aria-label="Collapse sidebar"] {
+    display: flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+}
+button[aria-label="Expand sidebar"],
+button[aria-label="Expand sidebar"] [data-testid="stIconMaterial"] {
+    color: var(--navy) !important;
+}
 /* ---------- SIDEBAR ---------- */
 [data-testid="stSidebar"] {
     background: linear-gradient(180deg, var(--navy-deep), var(--navy));
