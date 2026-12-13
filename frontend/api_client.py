@@ -113,6 +113,9 @@ def _request(method: str, path: str, *, auth: bool = True, **kwargs):
         except ValueError:
             detail = None
 
+        if isinstance(detail, dict):
+            detail = detail.get("message") or detail.get("detail") or str(detail)
+
         if isinstance(detail, list):  # FastAPI validation errors
             detail = "; ".join(
                 f"{'.'.join(str(p) for p in d.get('loc', [])[1:])}: "
@@ -230,6 +233,52 @@ def parse_resume(filename: str, data: bytes):
 
 def history():
     return _request("GET", "/analysis/history")
+
+
+# ---------- candidate resumes ----------
+
+def list_resumes():
+    return _request("GET", "/resumes")
+
+
+def create_resume(category: str, text: str):
+    return _request(
+        "POST",
+        "/resumes",
+        json={"category": category, "text": text},
+    )
+
+
+def get_resume(resume_id: int):
+    return _request("GET", f"/resumes/{resume_id}")
+
+
+def get_resume_consent_policy():
+    return _request("GET", "/resumes/consent-policy")
+
+
+def grant_resume_consent(
+    resume_id: int, policy_version: str, *, confirmed: bool
+):
+    if not confirmed:
+        raise ValueError("Explicit consent confirmation is required.")
+    return _request(
+        "POST",
+        f"/resumes/{resume_id}/consent/grant",
+        json={"confirmed": True, "policy_version": policy_version},
+    )
+
+
+def revoke_resume_consent(resume_id: int):
+    return _request("POST", f"/resumes/{resume_id}/consent/revoke")
+
+
+def resume_consent_events(resume_id: int):
+    return _request("GET", f"/resumes/{resume_id}/consent-events")
+
+
+def delete_resume(resume_id: int):
+    return _request("DELETE", f"/resumes/{resume_id}")
 
 
 # ---------- candidates and recruiter ----------

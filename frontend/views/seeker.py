@@ -7,6 +7,15 @@ from components import (
     reset_page_on_change, short_text,
 )
 
+RESUME_CATEGORIES = (
+    "General",
+    "Software Engineering",
+    "Data Science",
+    "Product Management",
+    "Design",
+    "Other",
+)
+
 
 # ---------------------------------------------------------
 # HOME
@@ -389,3 +398,362 @@ def my_profile():
             st.success("Profile saved.")
         except ApiError as error:
             st.error(error.message)
+
+
+# ---------------------------------------------------------
+# MY RESUMES AND PRIVACY
+# ---------------------------------------------------------
+
+def _api_error_text(error: ApiError) -> str:
+    if isinstance(error.message, dict):
+        message = error.message.get("message") or error.message.get("detail")
+        return str(message or error.message)
+    return str(error.message)
+
+
+def _render_consent_history(events: list[dict]):
+    if not events:
+        st.caption("No consent changes have been recorded for this resume.")
+        return
+
+    for event in events:
+        action = (
+            "Recruiter search consent granted"
+            if event["event_type"] == "granted"
+            else "Recruiter search consent revoked"
+        )
+        occurred = (event.get("occurred_at") or "").replace("T", " ")
+        with st.container(border=True):
+            st.write(f"**{action}**")
+            st.caption(
+                f"Purpose: {event['purpose']} · Policy: {event['policy_version']}"
+                + (f" · {occurred}" if occurred else "")
+            )
+
+
+def my_resumes():
+    """Manage saved candidate resumes and their recruiter-search consent."""
+    if st.session_state.pop("_my_resume_clear_draft", False):
+        for key in (
+            "my_resume_draft_category",
+            "my_resume_draft_other_category",
+            "my_resume_draft_text",
+            "my_resume_upload",
+            "_my_resume_parsed_file_id",
+        ):
+            st.session_state.pop(key, None)
+
+    render_hero(
+        "YOUR RESUMES AND PRIVACY",
+        "My Resumes",
+        "Save resumes privately, choose whether recruiters can find them, "
+        "and review your consent history.",
+        ["Private by default", "Consent you control", "History available"],
+    )
+
+    try:
+        with st.spinner("Loading your resumes..."):
+            resumes = api_client.list_resumes()
+        resumes_loaded = True
+    except ApiError as error:
+        resumes = []
+        resumes_loaded = False
+        st.error(_api_error_text(error))
+
+    try:
+        with st.spinner("Loading the current privacy policy..."):
+            policy = api_client.get_resume_consent_policy()
+    except ApiError as error:
+        policy = None
+        st.error(
+            "The current consent policy could not be loaded. "
+            f"{_api_error_text(error)}"
+        )
+
+    if policy:
+        with st.container(border=True):
+            st.markdown("### Recruiter search privacy")
+            st.caption(
+                f"Purpose: {policy['purpose']} · Policy version: "
+                f"{policy['policy_version']}"
+            )
+            st.info(policy["notice"])
+    else:
+        st.warning("Consent cannot be granted until the current policy is available.")
+
+    st.markdown("## Saved resumes")
+    if resumes_loaded and not resumes:
+        st.info("You have no saved resumes yet. Add one below when you're ready.")
+    elif resumes_loaded:
+        searchable = sum(bool(resume.get("search_enabled")) for resume in resumes)
+        private = len(resumes) - searchable
+        total_col, private_col, searchable_col = st.columns(3, gap="medium")
+        metric_card(total_col, "SAVED RESUMES", len(resumes))
+        metric_card(private_col, "PRIVATE", private)
+        metric_card(searchable_col, "SEARCHABLE", searchable)
+
+        policy_nonce = st.session_state.get("_my_resume_policy_nonce", 0)
+        for resume in resumes:
+            resume_id = resume["id"]
+            history_key = f"_my_resume_history_{resume_id}"
+            history_open_key = f"_my_resume_history_open_{resume_id}"
+            delete_review_key = f"_my_resume_delete_review_{resume_id}"
+            delete_nonce_key = f"_my_resume_delete_nonce_{resume_id}"
+
+            with st.container(border=True):
+                st.subheader(resume.get("category") or "Uncategorised resume")
+                created = (resume.get("created_at") or "")[:10]
+                st.caption(
+                    f"Saved {created}" if created else "Saved date unavailable"
+                )
+                if resume.get("search_enabled"):
+                    st.success("Searchable by recruiters")
+                else:
+                    st.info("Private · not searchable by recruiters")
+
+                view_col, history_col = st.columns(2, gap="small")
+                with view_col:
+                    if st.button("View full text", key=f"resume_view_{resume_id}"):
+                        try:
+                            with st.spinner("Loading resume text..."):
+                                details = api_client.get_resume(resume_id)
+                            st.code(details["text"], language=None)
+                        except ApiError as error:
+                            st.error(_api_error_text(error))
+
+                with history_col:
+                    if st.button(
+                        "View consent history", key=f"resume_history_{resume_id}"
+                    ):
+                        try:
+                            with st.spinner("Loading consent history..."):
+                                st.session_state[history_key] = (
+                                    api_client.resume_consent_events(resume_id)
+                                )
+                            st.session_state[history_open_key] = True
+                            st.rerun()
+                        except ApiError as error:
+                            st.error(_api_error_text(error))
+
+                if st.session_state.get(history_open_key):
+                    st.markdown("#### Consent history")
+                    _render_consent_history(st.session_state.get(history_key, []))
+
+                if resume.get("search_enabled"):
+                    st.markdown("#### Revoke recruiter search")
+                    st.caption(
+                        "Revocation blocks new searches and detail requests. "
+                        "Requests authorized before revocation may finish."
+                    )
+                    revoke_confirmed = st.checkbox(
+                        "I confirm that I want to revoke recruiter search consent.",
+                        key=f"resume_revoke_confirm_{resume_id}",
+                    )
+                    if st.button(
+                        "Revoke consent",
+                        key=f"resume_revoke_{resume_id}",
+                        disabled=not revoke_confirmed,
+                    ):
+                        try:
+                            with st.spinner("Revoking consent..."):
+                                api_client.revoke_resume_consent(resume_id)
+                            st.session_state.pop(history_key, None)
+                            st.session_state.pop(history_open_key, None)
+                            flash(
+                                "Recruiter search consent revoked. Future requests "
+                                "will be blocked; already-authorized requests may finish.",
+                                "success",
+                            )
+                            st.rerun()
+                        except ApiError as error:
+                            st.error(_api_error_text(error))
+                elif policy:
+                    st.markdown("#### Allow recruiter search")
+                    st.caption(
+                        "This resume remains private unless you grant consent below."
+                    )
+                    grant_confirmed = st.checkbox(
+                        "I have read the policy above and explicitly agree to "
+                        "recruiter search for this resume.",
+                        key=(
+                            f"resume_grant_confirm_{resume_id}_"
+                            f"{policy['policy_version']}_{policy_nonce}"
+                        ),
+                    )
+                    if st.button(
+                        "Grant recruiter search",
+                        key=f"resume_grant_{resume_id}",
+                        type="primary",
+                        disabled=not grant_confirmed,
+                    ):
+                        try:
+                            with st.spinner("Recording your consent..."):
+                                api_client.grant_resume_consent(
+                                    resume_id,
+                                    policy["policy_version"],
+                                    confirmed=grant_confirmed,
+                                )
+                            st.session_state.pop(history_key, None)
+                            st.session_state.pop(history_open_key, None)
+                            flash("Recruiter search consent granted.", "success")
+                            st.rerun()
+                        except ApiError as error:
+                            if error.status == 409:
+                                st.session_state["_my_resume_policy_nonce"] = (
+                                    policy_nonce + 1
+                                )
+                                try:
+                                    with st.spinner(
+                                        "Refreshing the consent policy..."
+                                    ):
+                                        api_client.get_resume_consent_policy()
+                                    flash(
+                                        "The consent policy changed. Review the "
+                                        "updated notice and confirm again.",
+                                        "warning",
+                                    )
+                                except ApiError as policy_error:
+                                    flash(
+                                        "The consent policy changed, but could not "
+                                        "be refreshed. Try again before consenting. "
+                                        + _api_error_text(policy_error),
+                                        "error",
+                                    )
+                                st.rerun()
+                            else:
+                                st.error(_api_error_text(error))
+
+                st.markdown("#### Deactivate resume")
+                if not st.session_state.get(delete_review_key):
+                    if st.button(
+                        "Review history before deactivation",
+                        key=f"resume_delete_review_{resume_id}",
+                    ):
+                        try:
+                            with st.spinner("Loading history before deactivation..."):
+                                st.session_state[history_key] = (
+                                    api_client.resume_consent_events(resume_id)
+                                )
+                            st.session_state[delete_review_key] = True
+                            st.rerun()
+                        except ApiError as error:
+                            st.error(_api_error_text(error))
+                else:
+                    st.warning(
+                        "This deactivates the resume, removes it from active lists, "
+                        "and disables recruiter search. Required consent and access "
+                        "audit metadata will be retained."
+                    )
+                    st.markdown("#### Consent history retained with this resume")
+                    _render_consent_history(st.session_state.get(history_key, []))
+                    delete_nonce = st.session_state.get(delete_nonce_key, 0)
+                    delete_confirmed = st.checkbox(
+                        "I understand this resume will be deactivated and its audit metadata retained.",
+                        key=f"resume_delete_confirm_{resume_id}_{delete_nonce}",
+                    )
+                    delete_col, cancel_col = st.columns(2, gap="small")
+                    with delete_col:
+                        if st.button(
+                            "Deactivate resume",
+                            key=f"resume_delete_{resume_id}",
+                            disabled=not delete_confirmed,
+                        ):
+                            try:
+                                with st.spinner("Deactivating resume..."):
+                                    api_client.delete_resume(resume_id)
+                                st.session_state.pop(history_key, None)
+                                st.session_state.pop(history_open_key, None)
+                                st.session_state.pop(delete_review_key, None)
+                                flash(
+                                    "Resume deactivated. Required audit metadata is retained.",
+                                    "success",
+                                )
+                                st.rerun()
+                            except ApiError as error:
+                                st.error(_api_error_text(error))
+                    with cancel_col:
+                        if st.button(
+                            "Cancel deactivation",
+                            key=f"resume_delete_cancel_{resume_id}",
+                        ):
+                            st.session_state[delete_review_key] = False
+                            st.session_state[delete_nonce_key] = delete_nonce + 1
+                            st.rerun()
+
+    st.divider()
+    st.markdown("## Add a resume")
+    with st.container(border=True):
+        st.caption(
+            "Choosing a file does not parse or save it. Extracting text sends it "
+            "for parsing; only Save Resume stores the text in your account."
+        )
+        selected_category = st.selectbox(
+            "Resume category",
+            RESUME_CATEGORIES,
+            key="my_resume_draft_category",
+        )
+        if selected_category == "Other":
+            category = st.text_input(
+                "Enter a category",
+                key="my_resume_draft_other_category",
+                max_chars=100,
+            )
+        else:
+            category = selected_category
+
+        uploaded = st.file_uploader(
+            "Upload a resume to extract text (PDF, DOCX or TXT)",
+            type=["pdf", "docx", "txt"],
+            key="my_resume_upload",
+        )
+        if st.button(
+            "Extract Text",
+            key="my_resume_extract",
+            disabled=uploaded is None,
+        ):
+            try:
+                with st.spinner("Extracting text..."):
+                    extracted = api_client.parse_resume(
+                        uploaded.name, uploaded.getvalue()
+                    )
+                st.session_state["my_resume_draft_text"] = extracted["text"]
+                st.session_state["_my_resume_parsed_file_id"] = uploaded.file_id
+                st.success(
+                    f"Extracted {extracted['characters']:,} characters. "
+                    "Review and edit below."
+                )
+            except ApiError as error:
+                st.error(_api_error_text(error))
+
+        resume_text = st.text_area(
+            "Resume text",
+            height=250,
+            key="my_resume_draft_text",
+            placeholder="Paste resume text here, or select a file and choose Extract Text.",
+        )
+        st.caption(
+            "New resumes are private by default. Saving does not grant "
+            "recruiter search consent."
+        )
+        if st.button(
+            "Save Resume",
+            key="my_resume_save",
+            type="primary",
+        ):
+            if not category.strip():
+                st.warning("Enter a category before saving.")
+            elif not resume_text.strip():
+                st.warning("Add or extract resume text before saving.")
+            else:
+                try:
+                    with st.spinner("Saving resume privately..."):
+                        api_client.create_resume(category.strip(), resume_text)
+                    st.session_state["_my_resume_clear_draft"] = True
+                    flash(
+                        "Resume saved privately. Recruiter search remains off "
+                        "until you grant consent.",
+                        "success",
+                    )
+                    st.rerun()
+                except ApiError as error:
+                    st.error(_api_error_text(error))

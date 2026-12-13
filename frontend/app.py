@@ -19,6 +19,7 @@ inject_css()
 
 SEEKER_PAGES = {
     "Home": seeker.home,
+    "My Resumes": seeker.my_resumes,
     "Resume Analyser": seeker.resume_analyser,
     "Find Jobs": seeker.find_jobs,
     "My Applications": seeker.my_applications,
