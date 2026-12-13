@@ -1,7 +1,7 @@
 from sqlalchemy import String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.database import Base
+from backend.db_base import Base
 
 
 class Skill(Base):

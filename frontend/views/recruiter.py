@@ -130,14 +130,26 @@ def find_candidates():
     render_hero(
         "TALENT DISCOVERY",
         "Find skills that fit your team.",
-        "Search resumes by skill, role or category. Only resumes marked "
-        "searchable appear here. The sample dataset is not real "
-        "candidate data.",
+        "Search candidate resumes only when their owners enabled search, or "
+        "browse the separate demo dataset.",
         ["Resume search", "Category filters", "Skill discovery"],
     )
 
+    collection = st.selectbox(
+        "Resume collection", ["Consented candidates", "Demo dataset"]
+    )
+    demo_mode = collection == "Demo dataset"
+    categories_fn = (
+        api_client.demo_candidate_categories
+        if demo_mode else api_client.candidate_categories
+    )
+    search_fn = api_client.demo_candidates if demo_mode else api_client.candidates
+    detail_fn = (
+        api_client.demo_candidate_detail if demo_mode else api_client.candidate_detail
+    )
+
     try:
-        categories = ["All categories"] + api_client.candidate_categories()
+        categories = ["All categories"] + categories_fn()
     except ApiError as error:
         st.error(error.message)
         return
@@ -153,12 +165,16 @@ def find_candidates():
     page_no = reset_page_on_change("cand_page", (query, category))
 
     try:
-        data = api_client.candidates(query, category, page_no, limit)
+        data = search_fn(query, category, page_no, limit)
     except ApiError as error:
         st.error(error.message)
         return
 
-    st.caption(f"{data['total']:,} resume record(s) match your filters.")
+    collection_label = "demo resume record(s)" if demo_mode else "candidate resume(s)"
+    st.caption(f"{data['total']:,} {collection_label} match your filters.")
+
+    if demo_mode:
+        st.info("Demo resumes are isolated from candidate resumes and do not represent consent.")
 
     for candidate in data["items"]:
         with st.container(border=True):
@@ -174,7 +190,7 @@ def find_candidates():
                     "Load full resume", key=f"full_{candidate['id']}"
                 ):
                     try:
-                        detail = api_client.candidate_detail(candidate["id"])
+                        detail = detail_fn(candidate["id"])
                         st.text(short_text(detail["text"], 6000))
                     except ApiError as error:
                         st.error(error.message)
@@ -182,10 +198,8 @@ def find_candidates():
     if data["total"] > limit:
         pager("cand_page", data["total"], limit)
 
-    st.caption(
-        "Resumes are shown for demonstration. A production platform needs "
-        "explicit candidate consent and access controls."
-    )
+    if not demo_mode:
+        st.caption("Only active candidate resumes with search consent are returned.")
 
 
 # ---------------------------------------------------------

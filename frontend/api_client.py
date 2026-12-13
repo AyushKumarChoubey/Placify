@@ -238,6 +238,10 @@ def candidate_categories():
     return _request("GET", "/candidates/categories")
 
 
+def demo_candidate_categories():
+    return _request("GET", "/candidates/demo/categories")
+
+
 def candidates(q="", category="", page=1, limit=20):
     return _request(
         "GET", "/candidates",
@@ -245,8 +249,19 @@ def candidates(q="", category="", page=1, limit=20):
     )
 
 
+def demo_candidates(q="", category="", page=1, limit=20):
+    return _request(
+        "GET", "/candidates/demo",
+        params={"q": q, "category": category, "page": page, "limit": limit},
+    )
+
+
 def candidate_detail(resume_id: int):
     return _request("GET", f"/candidates/{resume_id}")
+
+
+def demo_candidate_detail(resume_id: int):
+    return _request("GET", f"/candidates/demo/{resume_id}")
 
 
 def recruiter_stats():

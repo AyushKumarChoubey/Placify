@@ -4,7 +4,7 @@ from typing import Optional
 from sqlalchemy import JSON, DateTime, ForeignKey, Integer, func
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.database import Base
+from backend.db_base import Base
 
 
 class AnalysisHistory(Base):

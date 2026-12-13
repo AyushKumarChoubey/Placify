@@ -7,8 +7,8 @@ from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 import backend.models  # noqa: F401
-from backend.database import Base, SessionLocal, engine
-from backend.models import Job, Resume, Skill
+from backend.database import SessionLocal
+from backend.models import DemoResume, Job, Skill
 from backend.services.skill_extractor import DEFAULT_SKILLS
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "raw"
@@ -79,7 +79,7 @@ def import_jobs(db: Session):
 
 
 def import_resumes(db: Session):
-    if db.scalar(select(Resume.id).where(Resume.source == "dataset").limit(1)):
+    if db.scalar(select(DemoResume.id).limit(1)):
         print("Resumes already imported, skipping.")
         return
     df = read_csv("Resume.csv")
@@ -93,13 +93,13 @@ def import_resumes(db: Session):
         text = clean(row[ct])
         if not text:
             continue
-        batch.append({"user_id": None, "external_id": clean(row[ci], 100) if ci else None,
-            "category": clean(row[cc], 100) if cc else "", "text": text,
-            "source": "dataset", "consent_to_search": True})
+        batch.append({"dataset_name": "resume_sample",
+            "external_id": clean(row[ci], 100) if ci else None,
+            "category": clean(row[cc], 100) if cc else "", "text": text})
         added += 1
         if len(batch) >= BATCH:
-            flush(db, Resume, batch)
-    flush(db, Resume, batch)
+            flush(db, DemoResume, batch)
+    flush(db, DemoResume, batch)
     print(f"Resumes imported: {added}")
 
 
@@ -113,7 +113,6 @@ def seed_skills(db: Session):
 
 
 if __name__ == "__main__":
-    Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
         import_jobs(db)
         import_resumes(db)

@@ -27,7 +27,10 @@ def stats(
     searchable_resumes = db.scalar(
         select(func.count())
         .select_from(Resume)
-        .where(Resume.consent_to_search.is_(True))
+        .where(
+            Resume.search_enabled.is_(True),
+            Resume.deleted_at.is_(None),
+        )
     )
 
     return {
