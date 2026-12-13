@@ -2,11 +2,9 @@ import os
 
 import requests
 import streamlit as st
-import streamlit.components.v1 as components
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000").rstrip("/")
 TIMEOUT = 20
-COOKIE = "placify_token"
 
 
 class ApiError(Exception):
@@ -16,67 +14,34 @@ class ApiError(Exception):
         self.status = status
 
 
-# ---------- session and cookie helpers ----------
-
-def _js(code: str) -> None:
-    """Run a tiny script that sets a cookie on the main page."""
-    components.html(
-        f"<script>window.parent.document.cookie='{code}';</script>", height=0
-    )
-
-
-def restore_session() -> None:
-    """Once per browser session: log in again from the saved cookie."""
-    if st.session_state.get("_restored"):
-        return
-    st.session_state["_restored"] = True
-    if st.session_state.get("token"):
-        return
-
-    token = st.context.cookies.get(COOKIE)
-    if not token:
-        return
-
-    try:
-        r = requests.get(
-            f"{API_URL}/auth/me",
-            headers={"Authorization": f"Bearer {token}"},
-            timeout=TIMEOUT,
-        )
-    except requests.RequestException:
-        return
-
-    if r.ok:
-        user = r.json()
-        st.session_state["token"] = token
-        st.session_state["role"] = user["role"]
-        st.session_state["email"] = user["email"]
-
-
-def sync_cookie() -> None:
-    """Keep the browser cookie matching the login state. Call on every run."""
-    token = st.session_state.get("token")
-
-    if token:
-        if st.session_state.get("_cookie_token") != token:
-            st.session_state["_cookie_token"] = token
-            _js(f"{COOKIE}={token}; path=/; max-age=3600; SameSite=Lax")
-    else:
-        # Not logged in: make sure no stale cookie is left behind
-        st.session_state.pop("_cookie_token", None)
-        _js(
-            f"{COOKIE}=; path=/; max-age=0; "
-            "expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax"
-        )
-
-
 def is_logged_in() -> bool:
     return bool(st.session_state.get("token"))
 
 
 def logout() -> None:
+    """Revoke the current access token, then always clear local session state."""
+    token = st.session_state.get("token")
+    revocation_failed = False
+
+    if token:
+        try:
+            response = requests.post(
+                f"{API_URL}/auth/logout",
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=TIMEOUT,
+            )
+            # An already-expired or already-revoked token is also safe to clear.
+            revocation_failed = response.status_code not in {204, 401}
+        except requests.RequestException:
+            revocation_failed = True
+
     st.session_state.clear()
-    st.session_state["_restored"] = True  # do not auto-login again
+    if token and revocation_failed:
+        st.session_state["_flash"] = (
+            "warning",
+            "You were signed out on this device, but the server could not "
+            "confirm token revocation. The token may remain valid until expiry.",
+        )
 
 
 def _headers() -> dict:
@@ -103,7 +68,8 @@ def _request(method: str, path: str, *, auth: bool = True, **kwargs):
     if response.status_code == 401 and auth:
         logout()
         st.session_state["_flash"] = (
-            "warning", "Your session expired. Please log in again."
+            "warning",
+            "Your session expired. Please log in again.",
         )
         st.rerun()
 
@@ -113,7 +79,7 @@ def _request(method: str, path: str, *, auth: bool = True, **kwargs):
         except ValueError:
             detail = None
 
-        if isinstance(detail, list):  # FastAPI validation errors
+        if isinstance(detail, list):
             detail = "; ".join(
                 f"{'.'.join(str(p) for p in d.get('loc', [])[1:])}: "
                 f"{d.get('msg', 'invalid')}"
@@ -130,22 +96,36 @@ def _request(method: str, path: str, *, auth: bool = True, **kwargs):
     return response.json()
 
 
-# ---------- auth ----------
+# ---------- authentication ----------
 
 def login(email: str, password: str) -> None:
     data = _request(
-        "POST", "/auth/login", auth=False,
-        data={"username": email, "password": password},
+        "POST",
+        "/auth/login",
+        auth=False,
+        data={"username": email.strip(), "password": password},
     )
     st.session_state["token"] = data["access_token"]
     st.session_state["role"] = data["role"]
-    st.session_state["email"] = email.lower()
+    st.session_state["email"] = email.strip().lower()
 
 
-def register(email: str, password: str, role: str):
+def register(
+    email: str,
+    password: str,
+    role: str,
+    recruiter_invite_code: str | None = None,
+):
+    payload = {
+        "email": email.strip(),
+        "password": password,
+        "role": role,
+    }
+    if recruiter_invite_code:
+        payload["recruiter_invite_code"] = recruiter_invite_code
+
     return _request(
-        "POST", "/auth/register", auth=False,
-        json={"email": email, "password": password, "role": role},
+        "POST", "/auth/register", auth=False, json=payload
     )
 
 
@@ -171,7 +151,9 @@ def save_recruiter_profile(profile: dict):
 
 def search_jobs(q="", location="", page=1, limit=10):
     return _request(
-        "GET", "/jobs", auth=False,
+        "GET",
+        "/jobs",
+        auth=False,
         params={"q": q, "location": location, "page": page, "limit": limit},
     )
 
@@ -204,7 +186,9 @@ def my_applications():
 
 def update_application(application_id: int, status: str):
     return _request(
-        "PATCH", f"/applications/{application_id}", json={"status": status}
+        "PATCH",
+        f"/applications/{application_id}",
+        json={"status": status},
     )
 
 
@@ -212,7 +196,8 @@ def update_application(application_id: int, status: str):
 
 def analyse(resume_text: str, job_text: str, required_skills: str = ""):
     return _request(
-        "POST", "/analysis/resume-job",
+        "POST",
+        "/analysis/resume-job",
         json={
             "resume_text": resume_text,
             "job_text": job_text,
@@ -223,7 +208,8 @@ def analyse(resume_text: str, job_text: str, required_skills: str = ""):
 
 def parse_resume(filename: str, data: bytes):
     return _request(
-        "POST", "/analysis/parse-resume",
+        "POST",
+        "/analysis/parse-resume",
         files={"file": (filename, data)},
     )
 
@@ -240,7 +226,8 @@ def candidate_categories():
 
 def candidates(q="", category="", page=1, limit=20):
     return _request(
-        "GET", "/candidates",
+        "GET",
+        "/candidates",
         params={"q": q, "category": category, "page": page, "limit": limit},
     )
 

@@ -3,7 +3,7 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: placify
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-placify_dev}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       POSTGRES_DB: placify
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -17,8 +17,9 @@ services:
     build: .
     command: uvicorn backend.main:app --host 0.0.0.0 --port 8000
     environment:
-      DATABASE_URL: postgresql+psycopg2://placify:${DB_PASSWORD:-placify_dev}@db:5432/placify
-      SECRET_KEY: ${SECRET_KEY}
+      DATABASE_URL: postgresql+psycopg2://placify:${DB_PASSWORD}@db:5432/placify
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      RECRUITER_SIGNUP_CODE: ${RECRUITER_SIGNUP_CODE:-}
     volumes:
       - ./data:/app/data
     ports:

@@ -1,5 +1,3 @@
-import time
-
 import streamlit as st
 
 import api_client
@@ -36,11 +34,10 @@ def render():
                     st.warning("Enter your email and password.")
                 else:
                     try:
-                        api_client.login(email.strip(), password)
+                        api_client.login(email, password)
                     except ApiError as error:
                         st.error(error.message)
                     else:
-                        time.sleep(0.6)  # let the cookie be written
                         st.rerun()
 
         with register_tab:
@@ -48,33 +45,43 @@ def render():
                 new_email = st.text_input("Email address", key="reg_email")
                 role_label = st.selectbox("I am a", list(ROLES))
                 new_password = st.text_input(
-                    "Password (8+ characters)", type="password",
+                    "Password (12+ characters)", type="password",
                     key="reg_password",
                 )
                 confirm = st.text_input(
                     "Confirm password", type="password", key="reg_confirm"
                 )
+                invite_code = st.text_input(
+                    "Recruiter invitation code (required for recruiters)",
+                    type="password",
+                    help=(
+                        "Recruiter accounts require a code supplied by the "
+                        "Placify administrator. Job seekers can leave this blank."
+                    ),
+                )
                 created = st.form_submit_button(
-                    "Create account", type="primary",
-                    width="stretch",
+                    "Create account", type="primary", width="stretch"
                 )
 
             if created:
                 if not new_email.strip():
                     st.warning("Enter an email address.")
-                elif len(new_password) < 8:
-                    st.warning("Use a password of at least 8 characters.")
+                elif len(new_password) < 12:
+                    st.warning("Use a password of at least 12 characters.")
+                elif len(new_password.encode("utf-8")) > 72:
+                    st.warning("Your password must not exceed 72 UTF-8 bytes.")
                 elif new_password != confirm:
                     st.warning("The two passwords do not match.")
                 else:
                     try:
                         api_client.register(
-                            new_email.strip(), new_password,
+                            new_email,
+                            new_password,
                             ROLES[role_label],
+                            recruiter_invite_code=invite_code.strip() or None,
                         )
-                        api_client.login(new_email.strip(), new_password)
+                        api_client.login(new_email, new_password)
                     except ApiError as error:
                         st.error(error.message)
                     else:
-                        time.sleep(0.6)  # let the cookie be written
                         st.rerun()
