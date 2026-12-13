@@ -3,10 +3,10 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from backend.database import get_db
-from backend.models import User
+from backend.models import RevokedToken, User
 from backend.services.security import decode_access_token
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
 
 def get_current_user(
@@ -23,8 +23,12 @@ def get_current_user(
     if not payload:
         raise credentials_error
 
+    jti = payload["jti"]
+    if db.get(RevokedToken, jti) is not None:
+        raise credentials_error
+
     try:
-        user_id = int(payload.get("sub"))
+        user_id = int(payload["sub"])
     except (TypeError, ValueError):
         raise credentials_error
 
