@@ -442,6 +442,31 @@ class ResumeManagementApiTests(unittest.TestCase):
                 ["search_result", "detail_view"],
             )
 
+    def test_recruiter_detail_http_returns_synthetic_text_only_with_current_consent(self):
+        resume_text = (
+            "SYNTHETIC HTTP DETAIL: Ada Lovelace\n"
+            "Python, SQL, and systems design"
+        )
+        created = self.create_resume(text_value=resume_text)
+        self.grant(created.id)
+        recruiter_headers = self.auth_headers(self.recruiter.id, "recruiter")
+
+        response = self.http_request(
+            "GET", f"/candidates/{created.id}", headers=recruiter_headers
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = json.loads(response.text)
+        self.assertEqual(payload["text"], resume_text)
+        self.assertTrue(payload["text"].strip())
+
+        self.revoke_in_session(created.id)
+        revoked_response = self.http_request(
+            "GET", f"/candidates/{created.id}", headers=recruiter_headers
+        )
+        self.assertEqual(revoked_response.status_code, 404)
+        self.assertNotIn(resume_text, revoked_response.text)
+
     def revoke_in_session(self, resume_id):
         with self.SessionFactory() as db:
             return resume_routes.revoke_resume_search_consent(

@@ -1,3 +1,5 @@
+import html
+
 import streamlit as st
 
 import api_client
@@ -9,6 +11,15 @@ from components import (
 
 JOB_TYPES = ["Full-time", "Internship", "Part-time", "Contract", "Remote"]
 STATUSES = ["Applied", "Under review", "Interview", "Rejected", "Offer"]
+
+
+def _render_resume_preview(text: str, limit: int = 6000) -> None:
+    """Render resume text with explicit contrast, wrapping, and HTML escaping."""
+    safe_text = html.escape(short_text(text, limit))
+    st.markdown(
+        f'<div class="resume-preview">{safe_text}</div>',
+        unsafe_allow_html=True,
+    )
 
 
 # ---------------------------------------------------------
@@ -184,14 +195,20 @@ def find_candidates():
             render_chips(candidate["skills"])
 
             with st.expander("Preview resume text"):
-                st.text(candidate["snippet"])
+                _render_resume_preview(candidate["snippet"], limit=6000)
 
                 if st.checkbox(
                     "Load full resume", key=f"full_{candidate['id']}"
                 ):
                     try:
                         detail = detail_fn(candidate["id"])
-                        st.text(short_text(detail["text"], 6000))
+                        resume_text = (
+                            detail.get("text") if isinstance(detail, dict) else None
+                        )
+                        if not isinstance(resume_text, str) or not resume_text.strip():
+                            st.warning("Full resume text is unavailable for this record.")
+                        else:
+                            _render_resume_preview(resume_text)
                     except ApiError as error:
                         st.error(error.message)
 

@@ -268,6 +268,20 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {
     background: linear-gradient(90deg, var(--sky), var(--sky-dark));
 }
 .stCaption, [data-testid="stCaptionContainer"] { color: var(--muted) !important; }
+.resume-preview {
+    max-height: 420px;
+    overflow: auto;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--text) !important;
+    font-family: 'Inter', sans-serif;
+    font-size: 0.92rem;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
 
 /* ---------- FOOTER ---------- */
 .footer { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 14px 0; }
