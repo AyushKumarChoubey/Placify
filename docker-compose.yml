@@ -22,8 +22,8 @@ services:
       RECRUITER_SIGNUP_CODE: ${RECRUITER_SIGNUP_CODE:-}
     volumes:
       - ./data:/app/data
-    ports:
-      - "8000:8000"
+    expose:
+      - "8000"
     depends_on:
       db:
         condition: service_healthy
