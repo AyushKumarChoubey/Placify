@@ -11,6 +11,7 @@ from backend.routers import (
     jobs,
     profiles,
     recruiter,
+    resumes,
 )
 
 
@@ -31,6 +32,7 @@ app.include_router(applications.router)
 app.include_router(candidates.router)
 app.include_router(analysis.router)
 app.include_router(recruiter.router)
+app.include_router(resumes.router)
 
 
 @app.get("/health", tags=["system"])

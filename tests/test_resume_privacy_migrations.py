@@ -18,6 +18,10 @@ from backend.models import (
     ResumeConsentEvent,
     User,
 )
+from backend.services.resume_consent import (
+    CURRENT_RESUME_SEARCH_POLICY_VERSION,
+    CURRENT_RESUME_SEARCH_PURPOSE,
+)
 from backend.sqlite_support import enable_sqlite_foreign_keys
 
 
@@ -408,14 +412,15 @@ class ResumePrivacyMigrationTests(unittest.TestCase):
                 )
                 db.add_all([recruiter, seeker])
                 db.flush()
+                consented_resume = Resume(
+                    user_id=seeker.id,
+                    category="engineering",
+                    text="consented python resume",
+                    search_enabled=True,
+                )
                 db.add_all(
                     [
-                        Resume(
-                            user_id=seeker.id,
-                            category="engineering",
-                            text="consented python resume",
-                            search_enabled=True,
-                        ),
+                        consented_resume,
                         Resume(
                             user_id=seeker.id,
                             category="engineering",
@@ -423,6 +428,17 @@ class ResumePrivacyMigrationTests(unittest.TestCase):
                         ),
                         DemoResume(category="sample", text="demo sql resume"),
                     ]
+                )
+                db.flush()
+                db.add(
+                    ResumeConsentEvent(
+                        candidate_id=seeker.id,
+                        resume_id=consented_resume.id,
+                        event_type="granted",
+                        purpose=CURRENT_RESUME_SEARCH_PURPOSE,
+                        policy_version=CURRENT_RESUME_SEARCH_POLICY_VERSION,
+                        actor_user_id=seeker.id,
+                    )
                 )
                 db.commit()
 

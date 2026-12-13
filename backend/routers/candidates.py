@@ -12,6 +12,7 @@ from backend.schemas.candidate import (
     CandidateList,
     CandidateOut,
 )
+from backend.services.resume_consent import current_search_consent_clause
 from backend.services.skill_extractor import extract_skills, get_vocabulary
 
 router = APIRouter(prefix="/candidates", tags=["candidates"])
@@ -22,16 +23,40 @@ def snippet(text: str, limit: int = 300) -> str:
     return text if len(text) <= limit else text[:limit].rstrip() + "..."
 
 
+def _record_resume_access(
+    db: Session, recruiter_id: int, resumes: list[Resume], action: str
+) -> None:
+    """Persist mandatory access audit records before returning resume data."""
+    if not resumes:
+        return
+
+    try:
+        db.add_all(
+            [
+                ResumeAccessEvent(
+                    recruiter_id=recruiter_id,
+                    resume_id=resume.id,
+                    action=action,
+                )
+                for resume in resumes
+            ]
+        )
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="Resume access could not be audited; access was denied.",
+        ) from error
+
+
 @router.get("/categories", response_model=List[str])
 def categories(
     user: User = Depends(require_recruiter), db: Session = Depends(get_db)
 ):
     rows = db.scalars(
         select(Resume.category)
-        .where(
-            Resume.search_enabled.is_(True),
-            Resume.deleted_at.is_(None),
-        )
+        .where(current_search_consent_clause())
         .distinct()
         .order_by(Resume.category)
     ).all()
@@ -57,10 +82,7 @@ def search_candidates(
     user: User = Depends(require_recruiter),
     db: Session = Depends(get_db),
 ):
-    query = select(Resume).where(
-        Resume.search_enabled.is_(True),
-        Resume.deleted_at.is_(None),
-    )
+    query = select(Resume).where(current_search_consent_clause())
 
     category = category.strip()
     q = q.strip()
@@ -93,18 +115,7 @@ def search_candidates(
         for r in rows
     ]
 
-    if rows:
-        db.add_all(
-            [
-                ResumeAccessEvent(
-                    recruiter_id=user.id,
-                    resume_id=row.id,
-                    action="search_result",
-                )
-                for row in rows
-            ]
-        )
-        db.commit()
+    _record_resume_access(db, user.id, rows, "search_result")
 
     return CandidateList(total=total or 0, page=page, limit=limit, items=items)
 
@@ -178,21 +189,13 @@ def candidate_detail(
     resume = db.scalar(
         select(Resume).where(
             Resume.id == resume_id,
-            Resume.search_enabled.is_(True),
-            Resume.deleted_at.is_(None),
+            current_search_consent_clause(),
         )
     )
     if resume is None:
         raise HTTPException(status_code=404, detail="Candidate not found.")
 
-    db.add(
-        ResumeAccessEvent(
-            recruiter_id=user.id,
-            resume_id=resume.id,
-            action="detail_view",
-        )
-    )
-    db.commit()
+    _record_resume_access(db, user.id, [resume], "detail_view")
 
     return CandidateDetail(
         id=resume.id,

@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend.dependencies import require_recruiter
 from backend.models import Application, Job, Resume, User
+from backend.services.resume_consent import current_search_consent_clause
 
 router = APIRouter(prefix="/recruiter", tags=["recruiter"])
 
@@ -27,10 +28,7 @@ def stats(
     searchable_resumes = db.scalar(
         select(func.count())
         .select_from(Resume)
-        .where(
-            Resume.search_enabled.is_(True),
-            Resume.deleted_at.is_(None),
-        )
+        .where(current_search_consent_clause())
     )
 
     return {
