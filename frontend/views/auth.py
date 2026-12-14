@@ -1,5 +1,3 @@
-import time
-
 import streamlit as st
 
 import api_client
@@ -37,7 +35,6 @@ def render():
                     except ApiError as error:
                         st.error(error.message)
                     else:
-                        time.sleep(0.6)  # let the cookie be written
                         st.rerun()
 
         with register_tab:
@@ -45,7 +42,7 @@ def render():
                 new_email = st.text_input("Email address", key="reg_email")
                 st.caption("New accounts are created as job seekers.")
                 new_password = st.text_input(
-                    "Password (8+ characters)", type="password",
+                    "Password (12+ characters)", type="password",
                     key="reg_password",
                 )
                 confirm = st.text_input(
@@ -59,8 +56,10 @@ def render():
             if created:
                 if not new_email.strip():
                     st.warning("Enter an email address.")
-                elif len(new_password) < 8:
-                    st.warning("Use a password of at least 8 characters.")
+                elif len(new_password) < 12:
+                    st.warning("Use a password of at least 12 characters.")
+                elif len(new_password.encode("utf-8")) > 72:
+                    st.warning("Use a password of at most 72 UTF-8 bytes.")
                 elif new_password != confirm:
                     st.warning("The two passwords do not match.")
                 else:
@@ -72,5 +71,4 @@ def render():
                     except ApiError as error:
                         st.error(error.message)
                     else:
-                        time.sleep(0.6)  # let the cookie be written
                         st.rerun()

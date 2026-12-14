@@ -6,7 +6,8 @@ import streamlit.components.v1 as components
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000").rstrip("/")
 TIMEOUT = 20
-COOKIE = "placify_token"
+LEGACY_TOKEN_COOKIE = "placify_token"
+LEGACY_COOKIE_CLEARED_KEY = "_legacy_token_cookie_cleared"
 
 
 class ApiError(Exception):
@@ -16,67 +17,53 @@ class ApiError(Exception):
         self.status = status
 
 
-# ---------- session and cookie helpers ----------
+# ---------- server-side session and legacy cookie cleanup ----------
 
-def _js(code: str) -> None:
-    """Run a tiny script that sets a cookie on the main page."""
+def clear_legacy_token_cookie_once() -> None:
+    """Delete the old browser-readable JWT cookie without reading or setting it."""
+    if st.session_state.get(LEGACY_COOKIE_CLEARED_KEY):
+        return
+
+    st.session_state[LEGACY_COOKIE_CLEARED_KEY] = True
     components.html(
-        f"<script>window.parent.document.cookie='{code}';</script>", height=0
+        "<script>window.parent.document.cookie="
+        f"'{LEGACY_TOKEN_COOKIE}=; path=/; max-age=0; "
+        "expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax';</script>",
+        height=0,
     )
-
-
-def restore_session() -> None:
-    """Once per browser session: log in again from the saved cookie."""
-    if st.session_state.get("_restored"):
-        return
-    st.session_state["_restored"] = True
-    if st.session_state.get("token"):
-        return
-
-    token = st.context.cookies.get(COOKIE)
-    if not token:
-        return
-
-    try:
-        r = requests.get(
-            f"{API_URL}/auth/me",
-            headers={"Authorization": f"Bearer {token}"},
-            timeout=TIMEOUT,
-        )
-    except requests.RequestException:
-        return
-
-    if r.ok:
-        user = r.json()
-        st.session_state["token"] = token
-        st.session_state["role"] = user["role"]
-        st.session_state["email"] = user["email"]
-
-
-def sync_cookie() -> None:
-    """Keep the browser cookie matching the login state. Call on every run."""
-    token = st.session_state.get("token")
-
-    if token:
-        if st.session_state.get("_cookie_token") != token:
-            st.session_state["_cookie_token"] = token
-            _js(f"{COOKIE}={token}; path=/; max-age=3600; SameSite=Lax")
-    else:
-        # Not logged in: make sure no stale cookie is left behind
-        st.session_state.pop("_cookie_token", None)
-        _js(
-            f"{COOKIE}=; path=/; max-age=0; "
-            "expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax"
-        )
 
 
 def is_logged_in() -> bool:
     return bool(st.session_state.get("token"))
 
 
-def logout() -> None:
+def logout() -> bool:
+    """Revoke the current token when possible, then always clear local state."""
+    token = st.session_state.get("token")
+    revocation_confirmed = True
+    if token:
+        try:
+            response = requests.post(
+                f"{API_URL}/auth/logout",
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=TIMEOUT,
+            )
+            # A 401 confirms this token cannot authorize further API requests.
+            revocation_confirmed = response.status_code in {204, 401}
+        except requests.RequestException:
+            revocation_confirmed = False
+
+    legacy_cookie_cleared = st.session_state.get(LEGACY_COOKIE_CLEARED_KEY, False)
     st.session_state.clear()
-    st.session_state["_restored"] = True  # do not auto-login again
+    if legacy_cookie_cleared:
+        st.session_state[LEGACY_COOKIE_CLEARED_KEY] = True
+    if not revocation_confirmed:
+        st.session_state["_flash"] = (
+            "warning",
+            "You are signed out of this session, but Placify could not confirm "
+            "server-side token revocation. This token may remain usable until it expires.",
+        )
+    return revocation_confirmed
 
 
 def _headers() -> dict:
@@ -101,10 +88,10 @@ def _request(method: str, path: str, *, auth: bool = True, **kwargs):
         raise ApiError("The server took too long to respond.")
 
     if response.status_code == 401 and auth:
-        logout()
-        st.session_state["_flash"] = (
-            "warning", "Your session expired. Please log in again."
-        )
+        if logout():
+            st.session_state["_flash"] = (
+                "warning", "Your session expired. Please log in again."
+            )
         st.rerun()
 
     if not response.ok:

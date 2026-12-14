@@ -35,7 +35,7 @@ def setUpModule():
     previous_cwd = os.getcwd()
     setting_names = ("SECRET_KEY", "DATABASE_URL")
     previous_settings = {name: os.environ.get(name) for name in setting_names}
-    os.environ["SECRET_KEY"] = "synthetic-resume-api-key"
+    os.environ["SECRET_KEY"] = "synthetic-resume-api-key-for-tests-only"
     os.environ["DATABASE_URL"] = "sqlite://"
     try:
         os.chdir(temp_cwd.name)

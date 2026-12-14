@@ -1,5 +1,3 @@
-import time
-
 import streamlit as st
 
 # Must be the first Streamlit command
@@ -34,9 +32,9 @@ RECRUITER_PAGES = {
     "Recruiter Profile": recruiter.recruiter_profile,
 }
 
-# ---------- restore a saved login (after a browser refresh) ----------
+# ---------- remove the obsolete browser-readable token cookie ----------
 
-api_client.restore_session()
+api_client.clear_legacy_token_cookie_once()
 
 # ---------- login gate ----------
 
@@ -72,7 +70,6 @@ with st.sidebar:
 
     if st.button("Log out", width="stretch"):
         api_client.logout()
-        time.sleep(0.6)  # let the cookie deletion finish
         st.rerun()
 
 # ---------- page ----------

@@ -5,14 +5,17 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.schema import CreateIndex, CreateTable
 from sqlalchemy.orm import Session
 
 from backend.db_base import Base
 from backend.models import (
     DemoResume,
     LegacyResumeQuarantine,
+    RevokedToken,
     Resume,
     ResumeAccessEvent,
     ResumeConsentEvent,
@@ -37,7 +40,7 @@ def setUpModule():
     previous_cwd = os.getcwd()
     setting_names = ("SECRET_KEY", "DATABASE_URL")
     previous_settings = {name: os.environ.get(name) for name in setting_names}
-    os.environ["SECRET_KEY"] = "test-only-resume-key"
+    os.environ["SECRET_KEY"] = "synthetic-resume-migration-key-for-tests-only"
     os.environ["DATABASE_URL"] = "sqlite://"
     try:
         os.chdir(temp_cwd.name)
@@ -76,6 +79,77 @@ def upgrade_to(path: Path, revision: str = "head") -> Config:
 
 
 class ResumePrivacyMigrationTests(unittest.TestCase):
+    def test_revocation_migration_creates_metadata_and_expiry_index(self):
+        db_path = Path(tempfile.mktemp(prefix="placify-revoked-tokens-", suffix=".db"))
+        try:
+            upgrade_to(db_path)
+            engine = sqlite_engine(db_path)
+            inspector = inspect(engine)
+            self.assertTrue(inspector.has_table("revoked_tokens"))
+            self.assertEqual(
+                {column["name"] for column in inspector.get_columns("revoked_tokens")},
+                {"jti", "expires_at", "revoked_at"},
+            )
+            self.assertEqual(
+                {index["name"] for index in inspector.get_indexes("revoked_tokens")},
+                {"ix_revoked_tokens_expires_at"},
+            )
+            self.assertEqual(
+                set(RevokedToken.__table__.columns.keys()),
+                {"jti", "expires_at", "revoked_at"},
+            )
+            engine.dispose()
+        finally:
+            db_path.unlink(missing_ok=True)
+
+    def test_revocation_migration_ddl_compiles_for_postgresql(self):
+        table_ddl = str(
+            CreateTable(RevokedToken.__table__).compile(
+                dialect=postgresql.dialect()
+            )
+        )
+        expiry_index = next(
+            index
+            for index in RevokedToken.__table__.indexes
+            if index.name == "ix_revoked_tokens_expires_at"
+        )
+        index_ddl = str(
+            CreateIndex(expiry_index).compile(dialect=postgresql.dialect())
+        )
+
+        self.assertIn("TIMESTAMP WITH TIME ZONE", table_ddl)
+        self.assertIn("PRIMARY KEY (jti)", table_ddl)
+        self.assertIn("ix_revoked_tokens_expires_at", index_ddl)
+
+    def test_revocation_migration_downgrade_blocks_active_tokens(self):
+        db_path = Path(tempfile.mktemp(prefix="placify-revocation-rollback-", suffix=".db"))
+        try:
+            config = upgrade_to(db_path)
+            engine = sqlite_engine(db_path)
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "INSERT INTO revoked_tokens (jti,expires_at) "
+                        "VALUES ('0123456789abcdef0123456789abcdef','2999-01-01 00:00:00')"
+                    )
+                )
+            engine.dispose()
+
+            with self.assertRaisesRegex(RuntimeError, "revoked-token records"):
+                command.downgrade(config, "20261213_0002")
+
+            engine = sqlite_engine(db_path)
+            with engine.begin() as connection:
+                connection.execute(text("DELETE FROM revoked_tokens"))
+            engine.dispose()
+            command.downgrade(config, "20261213_0002")
+
+            engine = sqlite_engine(db_path)
+            self.assertFalse(inspect(engine).has_table("revoked_tokens"))
+            engine.dispose()
+        finally:
+            db_path.unlink(missing_ok=True)
+
     def test_access_audit_schema_contains_metadata_only(self):
         self.assertNotIn("text", ResumeAccessEvent.__table__.columns)
         self.assertEqual(

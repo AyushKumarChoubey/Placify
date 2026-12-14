@@ -50,6 +50,23 @@ def _render_resume_analyser():
     seeker_view.resume_analyser()
 
 
+def _render_session_probe():
+    import streamlit as st
+    import api_client as session_api_client
+
+    st.write(
+        "authenticated"
+        if session_api_client.is_logged_in()
+        else "login required"
+    )
+
+
+def _render_auth_page():
+    from views import auth as auth_view
+
+    auth_view.render()
+
+
 def _page():
     return AppTest.from_function(_render_my_resumes, default_timeout=10).run()
 
@@ -189,13 +206,105 @@ def test_logout_clears_authentication_and_unsaved_resume_draft_state():
         "_my_resume_parsed_file_id": "temporary-file-id",
         "_my_resume_clear_draft": False,
         "unrelated_session_value": "cleared by existing logout behavior",
+        api_client.LEGACY_COOKIE_CLEARED_KEY: True,
     }
 
-    with patch.object(api_client.st, "session_state", session_state):
+    response = SimpleNamespace(status_code=204)
+    with patch.object(api_client.st, "session_state", session_state), patch.object(
+        api_client.requests, "post", return_value=response
+    ) as logout_request:
         api_client.logout()
 
-    assert session_state == {"_restored": True}
+    assert session_state == {api_client.LEGACY_COOKIE_CLEARED_KEY: True}
     assert not api_client.is_logged_in()
+    assert logout_request.call_args.args == (f"{api_client.API_URL}/auth/logout",)
+    assert logout_request.call_args.kwargs["headers"] == {
+        "Authorization": "Bearer synthetic-token"
+    }
+
+
+def test_logout_clears_session_and_warns_when_api_is_unavailable():
+    session_state = {
+        "token": "synthetic-token",
+        "role": "seeker",
+        "my_resume_draft_text": "unsaved synthetic draft",
+        "my_resume_upload": object(),
+    }
+    with patch.object(api_client.st, "session_state", session_state), patch.object(
+        api_client.requests,
+        "post",
+        side_effect=api_client.requests.ConnectionError("synthetic outage"),
+    ):
+        assert api_client.logout() is False
+
+    assert "token" not in session_state
+    assert "my_resume_draft_text" not in session_state
+    assert "my_resume_upload" not in session_state
+    kind, message = session_state["_flash"]
+    assert kind == "warning"
+    assert "could not confirm server-side token revocation" in message
+
+
+def test_logout_warns_when_api_reports_revocation_storage_failure():
+    session_state = {"token": "synthetic-token", "role": "recruiter"}
+    with patch.object(api_client.st, "session_state", session_state), patch.object(
+        api_client.requests,
+        "post",
+        return_value=SimpleNamespace(status_code=503),
+    ):
+        assert api_client.logout() is False
+
+    assert "token" not in session_state
+    assert session_state["_flash"][0] == "warning"
+
+
+def test_logout_revocation_warning_is_displayed_on_login_screen():
+    app = AppTest.from_function(_render_auth_page, default_timeout=10)
+    app.session_state["_flash"] = (
+        "warning",
+        "Placify could not confirm server-side token revocation.",
+    )
+    app.run()
+
+    assert "could not confirm server-side token revocation" in _message_text(app)
+
+
+def test_legacy_cookie_is_deleted_once_without_writing_a_token():
+    session_state = {}
+    with patch.object(api_client.st, "session_state", session_state), patch.object(
+        api_client.components, "html"
+    ) as html_component:
+        api_client.clear_legacy_token_cookie_once()
+        api_client.clear_legacy_token_cookie_once()
+
+    assert session_state[api_client.LEGACY_COOKIE_CLEARED_KEY] is True
+    html_component.assert_called_once()
+    script = html_component.call_args.args[0]
+    assert "placify_token=;" in script
+    assert "max-age=0" in script
+    assert "synthetic-token" not in script
+
+
+def test_streamlit_session_survives_reruns_but_fresh_sessions_require_login():
+    app = AppTest.from_function(_render_session_probe, default_timeout=10).run()
+    app.session_state["token"] = "synthetic-server-session-token"
+    app.run()
+    assert "authenticated" in _message_text(app)
+
+    app.run()
+    assert "authenticated" in _message_text(app)
+
+    fresh_session = AppTest.from_function(
+        _render_session_probe, default_timeout=10
+    ).run()
+    assert "login required" in _message_text(fresh_session)
+
+    app_source = (PROJECT_ROOT / "frontend" / "app.py").read_text()
+    api_source = (FRONTEND_ROOT / "api_client.py").read_text()
+    assert "clear_legacy_token_cookie_once()" in app_source
+    assert "restore_session" not in app_source
+    assert "st.context.cookies" not in api_source
+    assert "max-age=3600" not in api_source
 
 
 def test_empty_page_shows_current_policy_and_no_resume_text():
