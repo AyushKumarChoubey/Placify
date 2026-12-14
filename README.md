@@ -1,80 +1,79 @@
-Placify – AI-Powered Resume Builder and Job Matching Platform
+# Placify
 
-About the Project
+Placify is a resume builder and job matching platform with a Streamlit frontend
+and a FastAPI backend. Candidate resumes are private by default. Recruiter
+search and resume details require the candidate's current consent; demo resume
+records use a separate search path.
 
-Placify is an AI-powered resume builder and job matching platform designed to help job seekers improve their resumes and explore suitable career opportunities.
+## Run with Docker Compose
 
-The project aims to provide a platform connecting resume management with job-related opportunities through a user-friendly interface.
+Generate fresh local values in your shell and start the stack:
 
-Tech Stack
+```bash
+export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+export DB_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+docker compose up --build
+```
 
-- **Programming Language:** Python
-- **Frontend:** Streamlit
-- **Backend:** FastAPI
-- **Data:** Raw data storage
-- **Deployment Configuration:** Docker and Docker Compose
+Open [http://localhost:8501](http://localhost:8501). Compose runs the Alembic
+migration service before starting the API. The API and database have no host
+published ports. The web service and API share the `web_api` network; only the
+API and migration service share the internal `api_db` network with PostgreSQL.
 
-Project Structure
+For local API development outside Compose, set `DATABASE_URL` to a disposable
+SQLite file and set `SECRET_KEY` to a newly generated value before running
+`alembic upgrade head`, `uvicorn backend.main:app --port 8000`, and
+`streamlit run frontend/app.py`. The Streamlit process calls the local API at
+`http://127.0.0.1:8000` by default. Never point this workflow at production data.
 
-Placify/
-│
-├── .streamlit/
-├── backend/
-├── data/
-│   └── raw/
-├── frontend/
-│
-├── .dockerignore
-├── .gitignore
-├── Dockerfile
-├── docker-compose.yml
-└── requirements.txt
+## Authentication and sessions
 
+Public registration creates seeker accounts only. Existing recruiter accounts
+continue to authenticate with their stored role. New passwords must contain at
+least 12 characters and no more than 72 UTF-8 bytes. Login continues to verify
+existing password hashes without applying the new-registration minimum.
 
- Installation and Setup
+Access tokens are stored in Streamlit's server-side session state. Placify no
+longer stores or restores a JWT from a browser cookie. The first frontend run
+deletes the legacy `placify_token` cookie. A new browser session, full page
+reload, or server restart may require signing in again. Tokens issued before
+strict `jti` and `iat` validation was deployed are rejected, so users may need
+to sign in again after an authentication upgrade.
 
-1. Clone the Repository
+Logout clears the local Streamlit session and asks the API to revoke the token.
+If the API cannot confirm revocation, Placify still signs out the local session
+and displays a warning. In that case the token may remain usable until its
+expiry. Previously viewed or copied information cannot be remotely recalled.
 
-bash
-git clone https://github.com/AyushKumarChoubey/Placify.git
+## Database migrations
 
+Alembic is the schema migration system; application startup does not create or
+alter tables. Apply migrations with:
 
-2. Navigate to the Project
+```bash
+alembic upgrade head
+```
 
-bash
-cd Placify
+The token revocation migration is additive and does not modify resume privacy
+migrations. Its downgrade refuses to remove unexpired revocation records,
+because dropping those records could make revoked tokens usable again. Before
+rolling back code or schema, coordinate token expiry or rotate the signing key.
 
+## Test suite
 
-3. Create a Virtual Environment
+Run tests with synthetic credentials and a temporary working directory so
+settings cannot load a project `.env` file:
 
-bash
-python -m venv venv
+```bash
+PROJECT_DIR="$(pwd)"
+TEST_DIR="$(mktemp -d)"
+trap 'rm -rf "$TEST_DIR"' EXIT
+cd "$TEST_DIR"
+SECRET_KEY="synthetic-test-key-with-more-than-32-bytes" \
+DATABASE_URL="sqlite:///$TEST_DIR/placify-tests.sqlite3" \
+PYTHONPATH="$PROJECT_DIR" \
+"$PROJECT_DIR/venv/bin/python" -m pytest -q "$PROJECT_DIR/tests"
+```
 
-
-4. Activate the Environment
-
-Windows:
-
-bash
-venv\Scripts\activate
-
-
-5. Install Dependencies
-
-bash
-pip install -r requirements.txt
-
-
-6. Run the Application
-
-Refer to the frontend and backend entry-point files for the exact commands required to start the application.
-
-Future Scope
-
-- Resume analysis and improvement.
-- Automated job recommendations.
-- Resume and job description matching.
-- Enhanced career guidance.
-- Improved user experience and platform scalability.
-
-
+Migration and API tests create their own temporary SQLite databases. Do not use
+the configured application database for tests or migration verification.

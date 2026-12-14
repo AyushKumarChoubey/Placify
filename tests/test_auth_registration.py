@@ -25,7 +25,7 @@ def setUpModule():
     previous_cwd = os.getcwd()
     setting_names = ("SECRET_KEY", "DATABASE_URL")
     previous_settings = {name: os.environ.get(name) for name in setting_names}
-    os.environ["SECRET_KEY"] = "unit-test-only-key-not-for-use"
+    os.environ["SECRET_KEY"] = "synthetic-auth-registration-key-for-tests-only"
     os.environ["DATABASE_URL"] = "sqlite://"
 
     try:
@@ -124,6 +124,28 @@ class RegistrationSecurityTests(unittest.TestCase):
 
         self.assertEqual(token.role, "recruiter")
         self.assertEqual(token.access_token, "test-signed-token")
+
+    def test_existing_short_password_login_is_not_subject_to_signup_policy(self):
+        password = "Legacy12345"
+        recruiter = User(
+            id=203,
+            email="legacy-recruiter@example.com",
+            password_hash=auth_router.hash_password(password),
+            role="recruiter",
+        )
+        db = FakeDB(scalar_result=recruiter)
+        form = SimpleNamespace(
+            username="legacy-recruiter@example.com",
+            password=password,
+        )
+
+        with patch.object(
+            auth_router, "create_access_token", return_value="legacy-token"
+        ):
+            token = auth_router.login(form, db)
+
+        self.assertEqual(token.role, "recruiter")
+        self.assertEqual(token.access_token, "legacy-token")
 
     def test_candidate_routes_require_recruiter_authorization(self):
         candidate_routes = [

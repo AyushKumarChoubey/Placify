@@ -1,10 +1,15 @@
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.database import get_db
 from backend.models import User
 from backend.services.security import decode_access_token
+from backend.services.token_revocation import (
+    RevocationStorageUnavailable,
+    is_token_revoked,
+)
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login")
 
@@ -23,12 +28,26 @@ def get_current_user(
     if not payload:
         raise credentials_error
 
+    user_id = int(payload["sub"])
     try:
-        user_id = int(payload.get("sub"))
-    except (TypeError, ValueError):
-        raise credentials_error
+        if is_token_revoked(db, payload["jti"]):
+            raise credentials_error
+        user = db.get(User, user_id)
+    except RevocationStorageUnavailable:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication service temporarily unavailable.",
+        ) from None
+    except SQLAlchemyError:
+        try:
+            db.rollback()
+        except SQLAlchemyError:
+            pass
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication service temporarily unavailable.",
+        ) from None
 
-    user = db.get(User, user_id)
     if user is None:
         raise credentials_error
 
