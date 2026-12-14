@@ -13,7 +13,7 @@ from backend.schemas.analysis import (
     AnalysisResult,
 )
 from backend.services.matcher import analyse_resume
-from backend.services.resume_parser import ParseError, extract_text
+from backend.services.resume_parser import MAX_BYTES, ParseError, extract_text
 from backend.services.skill_extractor import get_vocabulary
 
 router = APIRouter(prefix="/analysis", tags=["analysis"])
@@ -63,7 +63,8 @@ async def parse_resume(
     file: UploadFile = File(...),
     user: User = Depends(require_seeker),
 ):
-    data = await file.read()
+    # Bound memory use even when a client bypasses Streamlit's uploader limit.
+    data = await file.read(MAX_BYTES + 1)
     try:
         text = extract_text(file.filename, data)
     except ParseError as error:

@@ -15,6 +15,7 @@ RESUME_CATEGORIES = (
     "Design",
     "Other",
 )
+MAX_RESUME_UPLOAD_MB = 5
 
 
 # ---------------------------------------------------------
@@ -87,6 +88,7 @@ def resume_analyser():
                 "Upload a resume (PDF, DOCX or TXT)",
                 type=["pdf", "docx", "txt"],
                 key="resume_file",
+                max_upload_size=MAX_RESUME_UPLOAD_MB,
             )
             if uploaded is not None:
                 if st.session_state.get("_parsed_file") != uploaded.file_id:
@@ -433,15 +435,17 @@ def _render_consent_history(events: list[dict]):
 
 def my_resumes():
     """Manage saved candidate resumes and their recruiter-search consent."""
+    draft_generation_key = "_my_resume_draft_generation"
+    draft_generation = st.session_state.get(draft_generation_key, 0)
     if st.session_state.pop("_my_resume_clear_draft", False):
-        for key in (
-            "my_resume_draft_category",
-            "my_resume_draft_other_category",
-            "my_resume_draft_text",
-            "my_resume_upload",
-            "_my_resume_parsed_file_id",
-        ):
-            st.session_state.pop(key, None)
+        st.session_state["my_resume_draft_category"] = "General"
+        st.session_state["my_resume_draft_other_category"] = ""
+        st.session_state["my_resume_draft_text"] = ""
+        st.session_state.pop(f"my_resume_upload_{draft_generation}", None)
+        st.session_state.pop("my_resume_upload", None)
+        st.session_state.pop("_my_resume_parsed_file_id", None)
+        draft_generation += 1
+        st.session_state[draft_generation_key] = draft_generation
 
     render_hero(
         "YOUR RESUMES AND PRIVACY",
@@ -704,7 +708,8 @@ def my_resumes():
         uploaded = st.file_uploader(
             "Upload a resume to extract text (PDF, DOCX or TXT)",
             type=["pdf", "docx", "txt"],
-            key="my_resume_upload",
+            key=f"my_resume_upload_{draft_generation}",
+            max_upload_size=MAX_RESUME_UPLOAD_MB,
         )
         if st.button(
             "Extract Text",

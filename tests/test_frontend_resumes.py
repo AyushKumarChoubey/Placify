@@ -258,6 +258,8 @@ def test_saving_is_explicit_and_clears_draft_without_granting_consent():
     parse_resume.assert_not_called()
     grant_consent.assert_not_called()
     assert app.session_state.get("my_resume_draft_text", "") == ""
+    assert app.text_area(key="my_resume_draft_text").value == ""
+    assert app.file_uploader[0].value is None
 
 
 def test_file_selection_does_not_parse_or_save_until_explicit_actions():
@@ -282,6 +284,8 @@ def test_file_selection_does_not_parse_or_save_until_explicit_actions():
         app.button(key="my_resume_save").click().run()
 
     create_resume.assert_called_once_with("General", "Extracted resume text")
+    assert app.text_area(key="my_resume_draft_text").value == ""
+    assert app.file_uploader[0].value is None
 
 
 def test_grant_confirmation_gates_request_and_revocation_refreshes_status():
