@@ -13,6 +13,22 @@ class JobCreate(BaseModel):
     ] = "Full-time"
     skills: str = Field(min_length=1)
     description: str = Field(min_length=1)
+    status: Literal["Draft", "Published"] = "Published"
+
+
+class JobUpdate(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=500)
+    company: Optional[str] = Field(default=None, min_length=1, max_length=500)
+    location: Optional[str] = Field(default=None, min_length=1)
+    job_type: Optional[
+        Literal["Full-time", "Internship", "Part-time", "Contract", "Remote"]
+    ] = None
+    skills: Optional[str] = Field(default=None, min_length=1)
+    description: Optional[str] = Field(default=None, min_length=1)
+
+
+class JobStatusUpdate(BaseModel):
+    status: Literal["Draft", "Published", "Closed"]
 
 
 class JobOut(BaseModel):
@@ -27,6 +43,7 @@ class JobOut(BaseModel):
     job_type: Optional[str] = None
     skills: str
     description: str
+    status: str = "Published"
     experience: Optional[str] = None
     education: Optional[str] = None
     pay: Optional[str] = None

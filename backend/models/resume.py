@@ -39,7 +39,25 @@ class Resume(Base):
     )
     external_id: Mapped[Optional[str]] = mapped_column(String(100))
     category: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+
+    # Encrypted resume content (Phase 3: Resume Encryption)
+    # ciphertext = base64(DEK_nonce || ciphertext || tag)
+    ciphertext: Mapped[Optional[str]] = mapped_column(Text)
+    # wrapped_dek = base64(KEK_nonce || wrapped_dek || tag)
+    wrapped_dek: Mapped[Optional[str]] = mapped_column(Text)
+    # dek_nonce = base64(12 bytes) - for DEK encryption
+    dek_nonce: Mapped[Optional[str]] = mapped_column(String(24))
+    # kek_nonce = base64(12 bytes) - for KEK wrapping
+    kek_nonce: Mapped[Optional[str]] = mapped_column(String(24))
+    # kek_id = version identifier (e.g., "v1")
+    kek_id: Mapped[Optional[str]] = mapped_column(String(16))
+    # version = encryption format version (currently 1)
+    version: Mapped[Optional[int]] = mapped_column(default=None)
+
+    # Legacy plaintext field (for migration backfill and rollback)
+    # Kept temporarily during migration; will be removed after verification
     text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
     search_enabled: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
     )

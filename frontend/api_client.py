@@ -75,6 +75,17 @@ def is_logged_in() -> bool:
 
 
 def logout() -> None:
+    # Attempt server-side logout to invalidate refresh token family
+    try:
+        token = st.session_state.get("token")
+        if token:
+            requests.post(
+                f"{API_URL}/auth/logout",
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=TIMEOUT,
+            )
+    except Exception:
+        pass
     st.session_state.clear()
     st.session_state["_restored"] = True  # do not auto-login again
 
@@ -187,12 +198,33 @@ def my_jobs():
     return _request("GET", "/jobs/mine")
 
 
+def update_job(job_id: int, changes: dict):
+    return _request("PATCH", f"/jobs/{job_id}", json=changes)
+
+
+def update_job_status(job_id: int, status: str):
+    return _request(
+        "PATCH", f"/jobs/{job_id}/status", json={"status": status}
+    )
+
+
 def delete_job(job_id: int):
     return _request("DELETE", f"/jobs/{job_id}")
 
 
-def applicants(job_id: int):
-    return _request("GET", f"/jobs/{job_id}/applicants")
+def applicants(job_id: int, status=None, page=1, limit=20):
+    params = {"page": page, "limit": limit}
+    if status:
+        params["status"] = status
+    return _request("GET", f"/jobs/{job_id}/applicants", params=params)
+
+
+def job_candidate_matches(job_id: int, page=1, limit=20):
+    return _request(
+        "GET",
+        f"/jobs/{job_id}/candidate-matches",
+        params={"page": page, "limit": limit},
+    )
 
 
 # ---------- applications ----------
@@ -291,17 +323,43 @@ def demo_candidate_categories():
     return _request("GET", "/candidates/demo/categories")
 
 
-def candidates(q="", category="", page=1, limit=20):
+def candidates(
+    q="", category="", page=1, limit=20, *, skills=None,
+    skill_match="all", sort="relevance",
+):
+    params = {
+        "q": q,
+        "category": category,
+        "page": page,
+        "limit": limit,
+        "skill_match": skill_match,
+        "sort": sort,
+    }
+    if skills:
+        params["skills"] = skills
     return _request(
         "GET", "/candidates",
-        params={"q": q, "category": category, "page": page, "limit": limit},
+        params=params,
     )
 
 
-def demo_candidates(q="", category="", page=1, limit=20):
+def demo_candidates(
+    q="", category="", page=1, limit=20, *, skills=None,
+    skill_match="all", sort="relevance",
+):
+    params = {
+        "q": q,
+        "category": category,
+        "page": page,
+        "limit": limit,
+        "skill_match": skill_match,
+        "sort": sort,
+    }
+    if skills:
+        params["skills"] = skills
     return _request(
         "GET", "/candidates/demo",
-        params={"q": q, "category": category, "page": page, "limit": limit},
+        params=params,
     )
 
 

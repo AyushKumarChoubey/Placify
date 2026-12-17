@@ -145,13 +145,31 @@ def resume_analyser():
         st.divider()
         st.markdown("## Your resume insights")
 
+        required_coverage = analysis.get("required_skill_coverage")
+        if "required_skill_coverage" not in analysis:
+            # Keep the previous analysis response usable during a rolling
+            # frontend/backend restart or when rendering older saved fixtures.
+            required_coverage = analysis.get("score")
+        preferred_coverage = analysis.get("preferred_skill_coverage")
         a, b, c, d = st.columns(4, gap="medium")
-        metric_card(a, "KEYWORD MATCH", f"{analysis['score']}%")
-        metric_card(b, "TEXT SIMILARITY", f"{analysis['similarity']}%")
-        metric_card(c, "MATCHED SKILLS", len(analysis["matched"]))
-        metric_card(d, "POTENTIAL GAPS", len(analysis["missing"]))
+        metric_card(
+            a, "REQUIRED SKILL COVERAGE",
+            f"{required_coverage}%" if required_coverage is not None else "—",
+        )
+        metric_card(
+            b, "PREFERRED SKILL COVERAGE",
+            f"{preferred_coverage}%" if preferred_coverage is not None else "—",
+        )
+        metric_card(c, "LEXICAL TEXT SIMILARITY", f"{analysis['similarity']}%")
+        explicit_skills = analysis.get("resume_profile", {}).get(
+            "skills", analysis.get("resume_skills", [])
+        )
+        metric_card(d, "EXPLICIT SKILLS FOUND", len(explicit_skills))
 
-        st.progress(min(max(analysis["score"], 0), 100) / 100)
+        if required_coverage is not None:
+            st.progress(min(max(required_coverage, 0), 100) / 100)
+        else:
+            st.caption("No required skills were identified in the supplied job details.")
 
         left, right = st.columns(2, gap="large")
         with left:
@@ -160,13 +178,56 @@ def resume_analyser():
                 render_chips(analysis["matched"])
         with right:
             with st.container(border=True):
-                st.markdown("### 🌱 Skills to develop")
-                render_chips(analysis["missing"], "gap-chip")
+                st.markdown("### 🌱 Skills not found in the resume text")
+                gaps = analysis.get("missing_required_skills", analysis["missing"])
+                render_chips(gaps, "gap-chip")
+
+        preferred_gaps = analysis.get("missing_preferred_skills", [])
+        if preferred_gaps:
+            with st.expander("Preferred skills not found in the resume text"):
+                render_chips(preferred_gaps, "gap-chip")
+
+        explanations = analysis.get("explanations", [])
+        if explanations:
+            with st.expander("How this comparison was made"):
+                job_profile = analysis.get("job_profile", {})
+                if job_profile.get("required_skills"):
+                    st.markdown("**Required skills identified**")
+                    render_chips(job_profile["required_skills"])
+                if job_profile.get("preferred_skills"):
+                    st.markdown("**Preferred skills identified**")
+                    render_chips(job_profile["preferred_skills"])
+                if job_profile.get("responsibilities"):
+                    st.markdown("**Responsibilities found in the job text**")
+                    for line in job_profile["responsibilities"]:
+                        st.write(f"- {line}")
+                for explanation in explanations:
+                    st.write(f"- {explanation}")
+                profile = analysis.get("resume_profile", {})
+                experience_years = profile.get("experience_years")
+                if experience_years is not None:
+                    st.caption(
+                        f"The resume text explicitly states {experience_years:g} "
+                        "years of experience."
+                    )
+                for section_key, label in (
+                    ("experience", "Experience"),
+                    ("education", "Education"),
+                    ("certifications", "Certifications"),
+                    ("projects", "Projects"),
+                    ("achievements", "Achievements"),
+                ):
+                    lines = profile.get(section_key) or []
+                    if lines:
+                        st.markdown(f"**{label} section text**")
+                        for line in lines:
+                            st.write(f"- {line}")
 
         st.caption(
-            "Keyword match is a simple skill-overlap percentage. Text "
-            "similarity compares overall wording. Neither is a validated "
-            "ATS score or a hiring recommendation."
+            "Skill coverage counts explicit mentions and known aliases. Text "
+            "similarity is lexical TF-IDF, not semantic understanding. Missing "
+            "resume details are unknown, not proof that a qualification is absent. "
+            "These measures are not a hiring probability or recommendation."
         )
 
     with st.expander("My recent analyses"):
@@ -336,7 +397,28 @@ def my_applications():
                 + (f" · Applied on {applied}" if applied else "")
             )
 
-            if application["status"] not in ("Withdrawn", "Rejected", "Offer"):
+            with st.expander("Status history"):
+                events = application.get("status_history", [])
+                if not events:
+                    st.caption(
+                        "No history was recorded before status tracking was introduced."
+                    )
+                for event in events:
+                    when = (event.get("occurred_at") or "")[:16].replace("T", " ")
+                    transition = (
+                        f"{event['from_status']} → {event['to_status']}"
+                        if event.get("from_status")
+                        else f"Application submitted · {event['to_status']}"
+                    )
+                    st.caption(
+                        " · ".join(
+                            part for part in (
+                                transition, event.get("actor_role", ""), when
+                            ) if part
+                        )
+                    )
+
+            if application["status"] not in ("Withdrawn", "Rejected"):
                 if st.button(
                     "Withdraw application",
                     key=f"withdraw_{application['id']}",

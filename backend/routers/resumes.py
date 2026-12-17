@@ -23,6 +23,12 @@ from backend.services.resume_consent import (
     deactivate_owned_resume,
     transition_search_consent,
 )
+from backend.services.resume_encryption import (
+    encrypt_resume_text,
+    decrypt_resume_text,
+    EncryptedData,
+    EncryptionError,
+)
 
 
 router = APIRouter(prefix="/resumes", tags=["resumes"])
@@ -41,6 +47,26 @@ def _resume_not_found() -> HTTPException:
     return HTTPException(status_code=404, detail="Resume not found.")
 
 
+def _get_decrypted_text(resume: Resume) -> str:
+    """Get decrypted resume text, falling back to legacy plaintext field."""
+    if resume.ciphertext and resume.wrapped_dek:
+        try:
+            encrypted = EncryptedData(
+                ciphertext=resume.ciphertext,
+                wrapped_dek=resume.wrapped_dek,
+                dek_nonce=resume.dek_nonce or "",
+                kek_nonce=resume.kek_nonce or "",
+                kek_id=resume.kek_id or "v1",
+                version=resume.version or 1,
+            )
+            return decrypt_resume_text(encrypted, resume.id)
+        except EncryptionError:
+            # Fall through to legacy field
+            pass
+    # Fallback to legacy plaintext (for migration period)
+    return resume.text
+
+
 @router.get("/consent-policy", response_model=ResumeConsentPolicy)
 def consent_policy(user: User = Depends(require_seeker)):
     return ResumeConsentPolicy(
@@ -56,16 +82,31 @@ def create_resume(
     user: User = Depends(require_seeker),
     db: Session = Depends(get_db),
 ):
+    # Encrypt the resume text
     resume = Resume(
         user_id=user.id,
         category=payload.category.strip(),
-        text=payload.text,
+        text=payload.text,  # Legacy field for migration compatibility
         search_enabled=False,
     )
     try:
         db.add(resume)
+        db.flush()  # Get the ID before encrypting
+
+        # Encrypt and store encrypted data
+        encrypted = encrypt_resume_text(payload.text, resume.id)
+        resume.ciphertext = encrypted.ciphertext
+        resume.wrapped_dek = encrypted.wrapped_dek
+        resume.dek_nonce = encrypted.dek_nonce
+        resume.kek_nonce = encrypted.kek_nonce
+        resume.kek_id = encrypted.kek_id
+        resume.version = encrypted.version
+
         db.commit()
         db.refresh(resume)
+    except EncryptionError as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Encryption failed: {e}")
     except Exception:
         db.rollback()
         raise
@@ -75,7 +116,7 @@ def create_resume(
         category=resume.category,
         search_enabled=False,
         created_at=resume.created_at,
-        text=resume.text,
+        text=payload.text,  # Return original plaintext for immediate use
     )
 
 
@@ -123,7 +164,7 @@ def get_resume(
         category=resume.category,
         search_enabled=bool(currently_granted),
         created_at=resume.created_at,
-        text=resume.text,
+        text=_get_decrypted_text(resume),
     )
 
 

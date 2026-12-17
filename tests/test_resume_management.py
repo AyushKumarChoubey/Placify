@@ -4,9 +4,11 @@ import os
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Barrier
 from types import SimpleNamespace
+from urllib.parse import urlencode
 from unittest.mock import patch
 
 from alembic import command
@@ -14,11 +16,17 @@ from alembic.config import Config
 from fastapi import HTTPException
 from fastapi.routing import APIRoute
 from pydantic import ValidationError
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from backend.models import Resume, ResumeAccessEvent, ResumeConsentEvent, User
+from backend.models import (
+    DemoResume,
+    Resume,
+    ResumeAccessEvent,
+    ResumeConsentEvent,
+    User,
+)
 from backend.sqlite_support import enable_sqlite_foreign_keys
 
 
@@ -117,7 +125,9 @@ class ResumeManagementApiTests(unittest.TestCase):
         with self.SessionFactory() as db:
             yield db
 
-    def http_request(self, method, path, *, headers=None, json_body=None):
+    def http_request(
+        self, method, path, *, headers=None, json_body=None, params=None
+    ):
         body = b"" if json_body is None else json.dumps(json_body).encode("utf-8")
         request_headers = [(b"host", b"testserver")]
         if json_body is not None:
@@ -158,7 +168,7 @@ class ResumeManagementApiTests(unittest.TestCase):
             "scheme": "http",
             "path": path,
             "raw_path": path.encode("ascii"),
-            "query_string": b"",
+            "query_string": urlencode(params or {}, doseq=True).encode("ascii"),
             "root_path": "",
             "headers": request_headers,
             "client": ("testclient", 50000),
@@ -740,6 +750,35 @@ class ResumeManagementApiTests(unittest.TestCase):
                 None,
             )
 
+    def test_resume_access_audit_batches_page_rows_in_one_insert(self):
+        from backend.services.resume_access import record_resume_access
+
+        resumes = [
+            self.create_resume(text_value=f"Synthetic resume {index}")
+            for index in range(3)
+        ]
+        inserts = []
+
+        def count_access_insert(_conn, _cursor, statement, _params, _context, executemany):
+            if "INSERT INTO resume_access_events" in statement:
+                inserts.append(executemany)
+
+        event.listen(self.engine, "before_cursor_execute", count_access_insert)
+        try:
+            with self.SessionFactory() as db:
+                record_resume_access(db, self.recruiter.id, resumes, "detail_view")
+        finally:
+            event.remove(self.engine, "before_cursor_execute", count_access_insert)
+
+        self.assertEqual(inserts, [True])
+        with self.SessionFactory() as db:
+            rows = db.scalars(
+                select(ResumeAccessEvent).order_by(ResumeAccessEvent.id)
+            ).all()
+        self.assertEqual(len(rows), 3)
+        self.assertEqual({row.action for row in rows}, {"detail_view"})
+        self.assertEqual({row.recruiter_id for row in rows}, {self.recruiter.id})
+
     def test_concurrent_grant_and_revoke_leave_consistent_latest_state(self):
         created = self.create_resume()
         barrier = Barrier(2)
@@ -772,6 +811,242 @@ class ResumeManagementApiTests(unittest.TestCase):
             else:
                 self.assertEqual([event.event_type for event in events], ["granted", "revoked"])
                 self.assertFalse(stored.search_enabled)
+
+    def test_candidate_search_filters_single_and_multiple_skills(self):
+        both = self.create_resume(text_value="Python and SQL engineer")
+        python_only = self.create_resume(text_value="Python developer")
+        sql_only = self.create_resume(text_value="SQL analyst")
+        javascript_only = self.create_resume(text_value="JavaScript engineer")
+        for resume in (both, python_only, sql_only, javascript_only):
+            self.grant(resume.id)
+
+        with self.SessionFactory() as db:
+            single = candidate_routes.search_candidates(
+                q="",
+                category="",
+                page=1,
+                limit=20,
+                skills=["PYTHON"],
+                skill_match="all",
+                sort="relevance",
+                user=self.recruiter_user,
+                db=db,
+            )
+            all_skills = candidate_routes.search_candidates(
+                q="",
+                category="",
+                page=1,
+                limit=20,
+                skills=["python", "SQL"],
+                skill_match="all",
+                sort="relevance",
+                user=self.recruiter_user,
+                db=db,
+            )
+            any_skill = candidate_routes.search_candidates(
+                q="",
+                category="",
+                page=1,
+                limit=20,
+                skills=["python", "SQL"],
+                skill_match="any",
+                sort="relevance",
+                user=self.recruiter_user,
+                db=db,
+            )
+
+        self.assertEqual(
+            {item.id for item in single.items}, {both.id, python_only.id}
+        )
+        self.assertNotIn(javascript_only.id, {item.id for item in single.items})
+        self.assertEqual([item.id for item in all_skills.items], [both.id])
+        self.assertEqual(
+            {item.id for item in any_skill.items},
+            {both.id, python_only.id, sql_only.id},
+        )
+        self.assertEqual(any_skill.total, 3)
+
+    def test_candidate_search_relevance_newest_and_filtered_pagination(self):
+        python_sql = self.create_resume(text_value="Python SQL engineer")
+        python_only = self.create_resume(text_value="Python developer")
+        sql_only = self.create_resume(text_value="SQL analyst")
+        for resume in (python_sql, python_only, sql_only):
+            self.grant(resume.id)
+
+        created_dates = {
+            python_sql.id: datetime(2024, 1, 1, tzinfo=timezone.utc),
+            python_only.id: datetime(2025, 1, 1, tzinfo=timezone.utc),
+            sql_only.id: datetime(2026, 1, 1, tzinfo=timezone.utc),
+        }
+        with self.SessionFactory() as db:
+            for resume_id, created_at in created_dates.items():
+                db.get(Resume, resume_id).created_at = created_at
+            db.commit()
+
+            relevant = candidate_routes.search_candidates(
+                q="",
+                category="",
+                page=1,
+                limit=20,
+                skills=["python", "sql"],
+                skill_match="any",
+                sort="relevance",
+                user=self.recruiter_user,
+                db=db,
+            )
+            newest_page = candidate_routes.search_candidates(
+                q="",
+                category="",
+                page=2,
+                limit=1,
+                skills=["python", "sql"],
+                skill_match="any",
+                sort="newest",
+                user=self.recruiter_user,
+                db=db,
+            )
+            audited_ids = db.scalars(
+                select(ResumeAccessEvent.resume_id).order_by(ResumeAccessEvent.id)
+            ).all()
+
+        self.assertEqual(
+            [item.id for item in relevant.items],
+            [python_sql.id, sql_only.id, python_only.id],
+        )
+        self.assertEqual(newest_page.total, 3)
+        self.assertEqual(newest_page.page, 2)
+        self.assertEqual([item.id for item in newest_page.items], [python_only.id])
+        self.assertEqual(
+            audited_ids,
+            [python_sql.id, sql_only.id, python_only.id, python_only.id],
+        )
+
+    def test_candidate_search_rejects_invalid_filters_without_audit(self):
+        self.create_resume(text_value="Python developer")
+        invalid_filters = (
+            {"skills": ["skill-not-in-vocabulary"]},
+            {"skill_match": "xor"},
+            {"sort": "random"},
+            {
+                "skills": [
+                    "python", "java", "c++", "c programming", "sql", "mysql",
+                    "html", "css", "javascript", "react", "machine learning",
+                ]
+            },
+        )
+        for filters in invalid_filters:
+            with self.subTest(filters=filters):
+                with self.SessionFactory() as db:
+                    with self.assertRaises(HTTPException) as error:
+                        candidate_routes.search_candidates(
+                            q="",
+                            category="",
+                            page=1,
+                            limit=20,
+                            user=self.recruiter_user,
+                            db=db,
+                            **filters,
+                        )
+                    self.assertEqual(error.exception.status_code, 422)
+                    self.assertEqual(db.scalar(select(ResumeAccessEvent.id)), None)
+
+    def test_candidate_search_http_query_filters_and_recruiter_authorization(self):
+        python_sql = self.create_resume(text_value="Python SQL engineer")
+        python_only = self.create_resume(text_value="Python developer")
+        self.grant(python_sql.id)
+        self.grant(python_only.id)
+        recruiter_headers = self.auth_headers(self.recruiter.id, "recruiter")
+        seeker_headers = self.auth_headers(self.seeker.id, "seeker")
+        filters = {
+            "skills": ["python", "sql"],
+            "skill_match": "all",
+            "sort": "relevance",
+            "page": 1,
+            "limit": 20,
+        }
+
+        response = self.http_request(
+            "GET", "/candidates", headers=recruiter_headers, params=filters
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = json.loads(response.text)
+        self.assertEqual(payload["total"], 1)
+        self.assertEqual([item["id"] for item in payload["items"]], [python_sql.id])
+        self.assertNotIn("snippet", payload["items"][0])
+        self.assertNotIn("text", payload["items"][0])
+
+        invalid = self.http_request(
+            "GET",
+            "/candidates",
+            headers=recruiter_headers,
+            params={**filters, "skills": ["skill-not-in-vocabulary"]},
+        )
+        self.assertEqual(invalid.status_code, 422)
+
+        unauthorized = self.http_request(
+            "GET", "/candidates", headers=seeker_headers, params=filters
+        )
+        self.assertEqual(unauthorized.status_code, 403)
+
+        with self.SessionFactory() as db:
+            events = db.scalars(
+                select(ResumeAccessEvent.resume_id).order_by(ResumeAccessEvent.id)
+            ).all()
+        self.assertEqual(events, [python_sql.id])
+
+    def test_candidate_search_hides_revoked_resumes_and_keeps_demo_separate(self):
+        real = self.create_resume(text_value="Python real candidate")
+        self.grant(real.id)
+        with self.SessionFactory() as db:
+            demo = DemoResume(
+                id=100,
+                category="engineering",
+                text="Python demo record",
+            )
+            db.add(demo)
+            db.commit()
+            db.refresh(demo)
+            demo_id = demo.id
+
+            real_results = candidate_routes.search_candidates(
+                q="",
+                category="",
+                page=1,
+                limit=20,
+                skills=["python"],
+                user=self.recruiter_user,
+                db=db,
+            )
+            demo_results = candidate_routes.search_demo_resumes(
+                q="",
+                category="",
+                page=1,
+                limit=20,
+                skills=["python"],
+                user=self.recruiter_user,
+                db=db,
+            )
+            audit_count = db.scalar(select(ResumeAccessEvent.id))
+
+        self.assertEqual([item.id for item in real_results.items], [real.id])
+        self.assertEqual([item.id for item in demo_results.items], [demo_id])
+        self.assertEqual(audit_count, 1)
+
+        with self.SessionFactory() as db:
+            resume_routes.revoke_resume_search_consent(real.id, user=self.seeker_user, db=db)
+        with self.SessionFactory() as db:
+            revoked_results = candidate_routes.search_candidates(
+                q="",
+                category="",
+                page=1,
+                limit=20,
+                skills=["python"],
+                user=self.recruiter_user,
+                db=db,
+            )
+            audit_count = db.scalar(select(ResumeAccessEvent.id))
+        self.assertEqual(revoked_results.total, 0)
+        self.assertEqual(audit_count, 1)
 
 
 if __name__ == "__main__":

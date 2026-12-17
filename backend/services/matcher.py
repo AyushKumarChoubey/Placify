@@ -1,22 +1,20 @@
+"""Resume-to-job matching with compatibility fields for older clients."""
+
 from typing import Iterable, Optional
 
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
+from backend.services.resume_intelligence import (
+    SKILL_ALIASES,
+    build_resume_job_match,
+    canonical_skill,
+    extract_normalized_skills,
+)
+from backend.services.skill_extractor import DEFAULT_SKILLS, extract_skills, skill_in_text
 
-from backend.services.skill_extractor import extract_skills, skill_in_text
 
-
-def text_similarity(resume_text: str, job_text: str) -> int:
-    """TF-IDF cosine similarity between two texts, as a 0-100 integer."""
-    try:
-        vectors = TfidfVectorizer(stop_words="english").fit_transform(
-            [resume_text, job_text]
-        )
-        score = cosine_similarity(vectors[0], vectors[1])[0][0]
-        return round(float(score) * 100)
-    except ValueError:
-        # Raised when the texts contain no usable words
-        return 0
+def _mentioned(skill: str, text: str) -> bool:
+    canonical = canonical_skill(skill)
+    variants = SKILL_ALIASES.get(canonical, (canonical,))
+    return any(skill_in_text(alias, text or "") for alias in variants)
 
 
 def analyse_resume(
@@ -25,27 +23,39 @@ def analyse_resume(
     required_input: Optional[str] = None,
     vocabulary: Optional[Iterable[str]] = None,
 ) -> dict:
-    resume_skills = extract_skills(resume_text, vocabulary)
+    """Analyse a resume and keep the established response fields stable.
 
+    `score`, `matched`, `missing`, `resume_skills`, and `job_skills` preserve
+    the legacy keyword-overlap contract. New clients can use separate
+    requirement coverage, experience/education evidence, and explanations.
+    """
+    vocabulary = list(vocabulary or DEFAULT_SKILLS)
+    resume_skills = extract_skills(resume_text, vocabulary)
     if required_input and required_input.strip():
         required = {
-            s.strip().lower() for s in required_input.split(",") if s.strip()
+            canonical_skill(item.strip())
+            for item in required_input.split(",") if item.strip()
         }
-        # Check typed skills directly against the resume text, so skills
-        # outside the known list are still matched correctly.
-        matched = {s for s in required if skill_in_text(s, resume_text)}
     else:
-        required = extract_skills(job_text, vocabulary)
-        matched = resume_skills & required
-
+        required = {
+            canonical_skill(skill) for skill in extract_skills(job_text, vocabulary)
+        }
+    matched = {skill for skill in required if _mentioned(skill, resume_text)}
     missing = required - matched
     score = round(100 * len(matched) / len(required)) if required else 0
 
+    structured = build_resume_job_match(
+        resume_text,
+        job_text,
+        job_skills=required_input or "",
+        vocabulary=vocabulary,
+    )
     return {
         "score": score,
-        "similarity": text_similarity(resume_text, job_text),
+        "similarity": structured["lexical_similarity"],
         "matched": sorted(matched),
         "missing": sorted(missing),
-        "resume_skills": sorted(resume_skills),
+        "resume_skills": sorted({canonical_skill(s) for s in resume_skills}),
         "job_skills": sorted(required),
+        **structured,
     }

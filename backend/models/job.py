@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.db_base import Base
@@ -34,6 +34,12 @@ class Job(Base):
     skills: Mapped[str] = mapped_column(Text, default="")
     description: Mapped[str] = mapped_column(Text, default="")
 
+    # Existing and imported listings remain visible to job seekers after the
+    # lifecycle migration. Recruiter-created drafts opt out of public search.
+    status: Mapped[str] = mapped_column(
+        String(20), default="Published", server_default="Published", nullable=False
+    )
+
     experience: Mapped[Optional[str]] = mapped_column(Text)
     education: Mapped[Optional[str]] = mapped_column(Text)
     pay: Mapped[Optional[str]] = mapped_column(Text)
@@ -41,4 +47,10 @@ class Job(Base):
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now()
+    )
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('Draft', 'Published', 'Closed')", name="ck_jobs_status"
+        ),
+        Index("ix_jobs_status", "status"),
     )

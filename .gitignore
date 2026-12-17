@@ -28,3 +28,7 @@ build/
 
 # Large datasets (share separately)
 data/raw/*.csv
+placify.zip
+
+.local/
+placify.zip

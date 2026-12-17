@@ -1,0 +1,54 @@
+{
+  "description": "Synthetic, manually labelled resume-to-job relevance set for Task 05D. Labels: 2 = strong evidence for the stated requirements, 1 = partial evidence, 0 = weak or unrelated evidence. No real candidate data or sensitive attributes.",
+  "cutoff": 3,
+  "jobs": [
+    {
+      "id": "backend_services",
+      "description": "Build and maintain backend services and APIs.\nPreferred skills: Docker, AWS",
+      "required_skills": "Python, PostgreSQL, REST API",
+      "candidates": [
+        {"id": "backend_full", "label": 2, "rationale": "All three required skills and both preferred skills are stated.", "resume": "Experience\n- Built Python backend services and REST APIs with PostgreSQL.\n- Deployed with Docker and AWS."},
+        {"id": "backend_cloud_only", "label": 0, "rationale": "Preferred cloud tools are present, but none of the required skills are stated.", "resume": "Experience\n- Managed AWS infrastructure and Docker images for Java services."},
+        {"id": "backend_python_partial", "label": 1, "rationale": "Python and REST services are stated; PostgreSQL is absent.", "resume": "Experience\n- Built Python Flask services and RESTful APIs backed by SQLite."},
+        {"id": "backend_java", "label": 0, "rationale": "Java and Oracle experience does not evidence the required stack.", "resume": "Experience\n- Developed Java Spring applications using Oracle and Hibernate."},
+        {"id": "backend_node_partial", "label": 1, "rationale": "Postgres and REST APIs are stated; Python is absent.", "resume": "Experience\n- Created NodeJS services with Postgres and RESTful APIs."}
+      ]
+    },
+    {
+      "id": "data_analysis",
+      "description": "Prepare and analyse datasets for business reporting.\nPreferred skills: Power BI, Tableau",
+      "required_skills": "SQL, Python, pandas",
+      "candidates": [
+        {"id": "data_full", "label": 2, "rationale": "All required and preferred analytics tools are stated.", "resume": "Experience\n- Analysed datasets using SQL, Python and pandas.\n- Published dashboards in Power BI and Tableau."},
+        {"id": "data_sql_reporting", "label": 1, "rationale": "SQL and a preferred dashboard tool are stated; Python and pandas are absent.", "resume": "Experience\n- Built SQL reports and Tableau dashboards for business teams."},
+        {"id": "data_python_partial", "label": 1, "rationale": "Python is stated, but SQL and pandas are absent.", "resume": "Experience\n- Automated data cleanup with Python and NumPy."},
+        {"id": "data_frontend", "label": 0, "rationale": "Frontend skills do not evidence the listed analytics requirements.", "resume": "Experience\n- Built browser interfaces with JavaScript, React and CSS."},
+        {"id": "data_sql_only", "label": 1, "rationale": "SQL is stated; the other required skills are absent.", "resume": "Experience\n- Queried a warehouse with SQL and prepared Excel reports."}
+      ]
+    },
+    {
+      "id": "frontend_web",
+      "description": "Implement accessible browser interfaces.\nPreferred skills: TypeScript",
+      "required_skills": "React, JavaScript, CSS",
+      "candidates": [
+        {"id": "frontend_full_aliases", "label": 2, "rationale": "ReactJS and JS aliases plus CSS and preferred TS are stated.", "resume": "Experience\n- Built ReactJS interfaces with JS, CSS and TS."},
+        {"id": "frontend_angular", "label": 1, "rationale": "JavaScript, CSS and preferred TypeScript are stated; React is absent.", "resume": "Experience\n- Built Angular browser interfaces with JavaScript, CSS and TypeScript."},
+        {"id": "frontend_js_partial", "label": 1, "rationale": "JavaScript and CSS are stated; React is absent.", "resume": "Experience\n- Maintained JavaScript and CSS for browser applications."},
+        {"id": "frontend_backend", "label": 0, "rationale": "Backend-only evidence does not cover the required browser stack.", "resume": "Experience\n- Developed Python APIs with PostgreSQL and Docker."},
+        {"id": "frontend_react_partial", "label": 1, "rationale": "React and JavaScript are stated; CSS is absent.", "resume": "Experience\n- Built React interfaces with JavaScript and HTML."}
+      ]
+    },
+    {
+      "id": "machine_learning",
+      "description": "Develop and evaluate predictive models.\nPreferred skills: pandas, NumPy",
+      "required_skills": "Python, machine learning, scikit-learn",
+      "candidates": [
+        {"id": "ml_full_aliases", "label": 2, "rationale": "Python, ML and sklearn aliases plus both preferred tools are stated.", "resume": "Experience\n- Built Python ML models with sklearn.\n- Processed data using pandas and NumPy."},
+        {"id": "ml_python_partial", "label": 1, "rationale": "Python is stated, but machine learning and scikit-learn are absent.", "resume": "Experience\n- Built Python automation tools and REST APIs."},
+        {"id": "ml_domain_partial", "label": 1, "rationale": "Machine learning is stated, but Python and scikit-learn are absent.", "resume": "Experience\n- Evaluated machine learning models using Julia."},
+        {"id": "ml_analytics", "label": 0, "rationale": "Reporting evidence does not demonstrate the required modelling stack.", "resume": "Experience\n- Prepared SQL reports and Power BI dashboards."},
+        {"id": "ml_python_sql_partial", "label": 1, "rationale": "Python is stated; the other required skills are absent.", "resume": "Experience\n- Wrote Python data pipelines and SQL queries."}
+      ]
+    }
+  ]
+}

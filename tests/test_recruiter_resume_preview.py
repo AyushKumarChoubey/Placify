@@ -57,7 +57,8 @@ def test_full_resume_preview_renders_synthetic_text_with_readable_safe_styling()
         recruiter.api_client, "candidate_detail", return_value=detail
     ) as get_detail:
         app = AppTest.from_function(_render_find_candidates, default_timeout=10).run()
-        app.checkbox(key="full_73").check().run()
+        app.button(key="open_profile_candidate_73").click().run()
+        app.checkbox(key="full_candidate_73").check().run()
 
     rendered = "\n".join(str(element.value) for element in app.markdown)
     assert SYNTHETIC_RESUME_TEXT.splitlines()[0] in rendered
@@ -100,7 +101,8 @@ def test_empty_detail_response_shows_feedback_instead_of_blank_preview():
         recruiter.api_client, "candidate_detail", return_value={"text": "  "}
     ):
         app = AppTest.from_function(_render_find_candidates, default_timeout=10).run()
-        app.checkbox(key="full_74").check().run()
+        app.button(key="open_profile_candidate_74").click().run()
+        app.checkbox(key="full_candidate_74").check().run()
 
     assert any(
         "full resume text is unavailable" in str(element.value).lower()

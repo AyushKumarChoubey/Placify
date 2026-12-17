@@ -4,11 +4,14 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
+import asyncio
 
 from fastapi import HTTPException
 from fastapi.routing import APIRoute
 from pydantic import ValidationError
+from starlette.requests import Request
+from starlette.datastructures import Headers
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -77,16 +80,22 @@ class FakeDB:
         return None
 
 
-class RegistrationSecurityTests(unittest.TestCase):
-    def test_public_registration_creates_seeker_and_profile(self):
+class RegistrationSecurityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_public_registration_creates_seeker_and_profile(self):
         payload = UserCreate(
             email="new-seeker@example.com",
             password="a-long-test-password",
         )
         db = FakeDB()
 
+        # Create a mock Request object for the async register endpoint
+        mock_request = MagicMock(spec=Request)
+        mock_request.headers = Headers({})
+        mock_request.client = MagicMock()
+        mock_request.client.host = "127.0.0.1"
+
         with patch.object(auth_router, "hash_password", return_value="hash"):
-            created = auth_router.register(payload, db)
+            created = await auth_router.register(payload, mock_request, db)
 
         self.assertEqual(created.role, "seeker")
         self.assertEqual(created.email, "new-seeker@example.com")
@@ -103,7 +112,7 @@ class RegistrationSecurityTests(unittest.TestCase):
                 }
             )
 
-    def test_existing_recruiter_can_still_authenticate(self):
+    async def test_existing_recruiter_can_still_authenticate(self):
         password = "existing-recruiter-test-password"
         recruiter = User(
             id=202,
@@ -117,13 +126,24 @@ class RegistrationSecurityTests(unittest.TestCase):
             password=password,
         )
 
+        # Create a mock Request object for the async login endpoint
+        mock_request = MagicMock(spec=Request)
+        mock_request.headers = Headers({})
+        mock_request.client = MagicMock()
+        mock_request.client.host = "127.0.0.1"
+        # Add cookies dict for CSRF validation (no refresh token = skip CSRF)
+        mock_request.cookies = {}
+
         with patch.object(
             auth_router, "create_access_token", return_value="test-signed-token"
         ):
-            token = auth_router.login(form, db)
+            response = await auth_router.login(mock_request, form, db)
 
-        self.assertEqual(token.role, "recruiter")
-        self.assertEqual(token.access_token, "test-signed-token")
+        # Response body contains the Token JSON
+        import json
+        token_data = json.loads(response.body)
+        self.assertEqual(token_data["role"], "recruiter")
+        self.assertEqual(token_data["access_token"], "test-signed-token")
 
     def test_candidate_routes_require_recruiter_authorization(self):
         candidate_routes = [

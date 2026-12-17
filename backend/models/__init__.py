@@ -1,5 +1,5 @@
 from backend.models.analysis_history import AnalysisHistory
-from backend.models.application import Application
+from backend.models.application import Application, ApplicationStatusEvent
 from backend.models.demo_resume import DemoResume
 from backend.models.job import Job
 from backend.models.legacy_resume_quarantine import LegacyResumeQuarantine
@@ -11,6 +11,7 @@ from backend.models.user import User
 __all__ = [
     "AnalysisHistory",
     "Application",
+    "ApplicationStatusEvent",
     "DemoResume",
     "Job",
     "LegacyResumeQuarantine",
